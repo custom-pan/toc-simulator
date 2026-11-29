@@ -5,97 +5,134 @@ import pandas as pd
 st.set_page_config(page_title="Стресс-тест бизнес-процесса (TOC + SPC)", layout="wide")
 
 st.title("📊 Стресс-тест бизнес-процесса: TOC + SPC + Системная динамика")
-st.markdown("Имитационная модель 5-этапного процесса. Сравнение традиционного управления («по средним») и управления по Теории ограничений (Барабан-Буфер-Канат).")
+st.markdown("Имитационная модель кросс-функционального процесса. Автоматический поиск узкого места (Барабана), учет вариабельности по Уилеру и степенных выбросов («черных лебедей»).")
 
-# --- БОКОВАЯ ПАНЕЛЬ ВВОДА ---
-st.sidebar.header("1. Параметры потока и мощностей")
-avg_capacity = st.sidebar.number_input("Мощность обычных этапов T1, T2, T4, T5 (ед./час)", min_value=1.0, value=10.0, step=1.0)
-a_toc = st.sidebar.number_input("Мощность узкого места T3 — Барабана (ед./час)", min_value=1.0, value=8.0, step=0.5)
-demand = st.sidebar.number_input("Входящий спрос Demand (ед./час)", min_value=1.0, value=10.0, step=1.0)
+# --- БОКОВАЯ ПАНЕЛЬ: ОБЩИЕ ПАРАМЕТРЫ ---
+st.sidebar.header("1. Входящий поток и этапы")
+num_stages = st.sidebar.slider("Количество этапов в процессе", min_value=2, max_value=12, value=5, step=1)
+demand = st.sidebar.number_input("Входящий спрос Demand (заказов/час)", min_value=1.0, value=10.0, step=1.0)
 
-st.sidebar.header("2. Вариабельность (SPC Уилера)")
-chaos_level = st.sidebar.selectbox(
-    "Уровень нестабильности процесса:",
-    ["Низкий (отлаженный процесс, ±10%)", "Средний (типичный бизнес, ±30%)", "Высокий (шторм / тяжелые хвосты, ±50%)"],
-    index=1
-)
-cv_map = {
-    "Низкий (отлаженный процесс, ±10%)": 0.10,
-    "Средний (типичный бизнес, ±30%)": 0.30,
-    "Высокий (шторм / тяжелые хвосты, ±50%)": 0.50
-}
-cv = cv_map[chaos_level]
-s_4 = avg_capacity * cv
-s_toc = a_toc * cv
-
-st.sidebar.header("3. Деньги (Учет прохода по TOC)")
-throughput_per_unit = st.sidebar.number_input("Проход (маржа) с 1 единицы (руб.)", min_value=10.0, value=1500.0, step=100.0)
-fixed_opex = st.sidebar.number_input("Постоянные расходы OPEX в час (руб./час)", min_value=0.0, value=8000.0, step=500.0)
-holding_cost_rate = st.sidebar.number_input("Стоимость заморозки 1 ед. в WIP (руб./час)", min_value=0.0, value=50.0, step=10.0)
+st.sidebar.header("2. Деньги (Учет прохода по TOC)")
+throughput_per_unit = st.sidebar.number_input("Проход (маржа) с 1 заказа (руб.)", min_value=10.0, value=1500.0, step=100.0)
+fixed_opex = st.sidebar.number_input("Постоянные расходы OPEX (руб./час)", min_value=0.0, value=8000.0, step=500.0)
+holding_cost_rate = st.sidebar.number_input("Стоимость заморозки 1 заказа в WIP (руб./час)", min_value=0.0, value=50.0, step=10.0)
 rope_cost_per_hour = st.sidebar.number_input("Затраты на поддержание Каната TOC (руб./час)", min_value=0.0, value=300.0, step=50.0)
 
-st.sidebar.header("4. Горизонт и доступ")
+st.sidebar.header("3. Горизонт и доступ")
 access_key = st.sidebar.text_input("Ключ доступа (для 1000 часов)", type="password")
 if access_key == "START2026":
     st.sidebar.success("Полный доступ активен (1000 часов)")
     hours = st.sidebar.slider("Горизонт моделирования (часов)", min_value=40, max_value=1000, value=400, step=20)
 else:
-    st.sidebar.info("Бесплатный демо-режим: 40 часов (1 рабочая неделя). Для 1000 часов введите ключ.")
+    st.sidebar.info("Демо-режим: 40 часов (1 рабочая неделя). Для 1000 часов введите ключ.")
     hours = 40
 
-# --- ФУНКЦИЯ СИМУЛЯЦИИ (ТОЧНЫЙ ПЕРЕНОС ИЗ iThink) ---
+# --- ОСНОВНОЙ ЭКРАН: НАСТРОЙКА КАЖДОГО ЭТАПА ---
+with st.expander("⚙️ Настройка мощностей и вариабельности для каждого этапа (нажмите, чтобы развернуть/свернуть)", expanded=True):
+    st.markdown("Задайте параметры каждого этапа. **Алгоритм сам найдет этап с наименьшей мощностью и назначит его узким местом (Барабаном по TOC).**")
+    
+    stages_data = []
+    # Создаем удобную сетку колонок
+    cols_header = st.columns([3, 2, 3, 2])
+    cols_header[0].markdown("**Название этапа**")
+    cols_header[1].markdown("**Мощность (ед./час)**")
+    cols_header[2].markdown("**Профиль вариабельности (SPC)**")
+    cols_header[3].markdown("**Разброс (CV %)**")
+    
+    for i in range(num_stages):
+        c1, c2, c3, c4 = st.columns([3, 2, 3, 2])
+        
+        # По умолчанию делаем 3-й этап (индекс 2) более слабым для наглядности, как в классической модели
+        default_cap = 8.0 if (i == 2 and num_stages >= 3) else 10.0
+        default_name = f"Этап {i+1}" + (" (Ключевая операция)" if i == 2 else "")
+        
+        name = c1.text_input(f"Название {i+1}", value=default_name, key=f"name_{i}", label_visibility="collapsed")
+        cap = c2.number_input(f"Мощность {i+1}", min_value=0.5, value=default_cap, step=0.5, key=f"cap_{i}", label_visibility="collapsed")
+        dist_type = c3.selectbox(
+            f"Тип {i+1}",
+            ["Нормальный шум (SPC)", "Степенной закон (Черные лебеди)"],
+            key=f"dist_{i}",
+            label_visibility="collapsed"
+        )
+        cv_pct = c4.number_input(f"CV {i+1}", min_value=0, max_value=100, value=30, step=5, key=f"cv_{i}", label_visibility="collapsed")
+        
+        stages_data.append({
+            "index": i,
+            "name": name,
+            "capacity": cap,
+            "dist_type": dist_type,
+            "cv": cv_pct / 100.0
+        })
+
+# Автоматический поиск узкого места (Барабана по Голдратту)
+bottleneck = min(stages_data, key=lambda x: x["capacity"])
+bn_idx = bottleneck["index"]
+bn_name = bottleneck["name"]
+bn_cap = bottleneck["capacity"]
+
+st.info(f"🎯 **Автоматическая диагностика TOC:** Вашим главным ограничением (Барабаном) определен **{bn_name}** с мощностью **{bn_cap} ед./час**. Канат TOC привязан к ритму этого этапа.")
+
+# --- ФУНКЦИЯ СИМУЛЯЦИИ ДЛЯ N ЭТАПОВ ---
 def run_simulation(use_rope: bool, total_hours: int, dt: float = 1.0):
     steps = int(total_hours / dt)
+    n = len(stages_data)
     
-    # Генераторы с фиксированными зернами (111, 222, 333, 444, 555) как в вашей модели iThink
-    rng1 = np.random.default_rng(111)
-    rng2 = np.random.default_rng(222)
-    rng3 = np.random.default_rng(333)
-    rng4 = np.random.default_rng(444)
-    rng5 = np.random.default_rng(555)
+    # Отдельный генератор с фиксированным зерном для каждого этапа (111 + i*111)
+    rngs = [np.random.default_rng(111 * (i + 1)) for i in range(n)]
     
-    # Накопители (Stocks)
-    wip1, wip2, wip3, wip4 = 0.0, 0.0, 0.0, 0.0
+    # Накопители WIP между этапами (n - 1 накопителей) и склад готовой продукции (fg)
+    wips = np.zeros(n - 1)
     fg = 0.0
     net_profit = 0.0
     
     history = []
-    prev_flow_t3 = a_toc  # начальное значение для Каната
+    prev_bn_flow = bn_cap
     
     for step in range(steps):
         t = (step + 1) * dt
         
-        # Расчет Каната (Rope_2 = Flow_T3_6 / DT)
-        rope_2 = (prev_flow_t3 / dt) if use_rope else 0.0
+        # Канат TOC ограничивает запуск на 1-й этап по скорости узкого места
+        rope_limit = (prev_bn_flow / dt) if use_rope else float('inf')
         
-        # Потоки (Flows) с учетом нормального распределения и неотрицательности MAX(0, NORMAL(...))
-        raw_t1 = max(0.0, rng1.normal(avg_capacity, s_4))
-        raw_t2 = max(0.0, rng2.normal(avg_capacity, s_4))
-        raw_t3 = max(0.0, rng3.normal(a_toc, s_toc))
-        raw_t4 = max(0.0, rng4.normal(avg_capacity, s_4))
-        raw_t5 = max(0.0, rng5.normal(avg_capacity, s_4))
-        
-        # Уравнения потоков из вашей модели
-        if use_rope and rope_2 > 0:
-            flow_t1 = min(raw_t1, rope_2)
-            flow_t2 = min(raw_t2, wip1 / dt, rope_2)
-        else:
-            flow_t1 = raw_t1
-            flow_t2 = min(raw_t2, wip1 / dt)
+        flows = np.zeros(n)
+        for i in range(n):
+            cap = stages_data[i]["capacity"]
+            cv = stages_data[i]["cv"]
+            dist = stages_data[i]["dist_type"]
+            rng = rngs[i]
             
-        flow_t3 = min(raw_t3, wip2 / dt)
-        flow_t4 = min(raw_t4, wip3 / dt)
-        flow_t5 = min(raw_t5, wip4 / dt)
+            # Генерация доступной мощности этапа на текущем шаге
+            if dist == "Нормальный шум (SPC)":
+                raw_cap = max(0.0, rng.normal(cap, cap * cv))
+            else:
+                # Степенной закон (Парето / тяжелые хвосты): редкие глубокие провалы производительности
+                # С вероятностью (cv * 0.25) происходит сбой ("черный лебедь"), снижающий мощность в 3-8 раз
+                if rng.random() < (cv * 0.25):
+                    shock = rng.pareto(1.5) + 2.0
+                    raw_cap = cap / shock
+                else:
+                    raw_cap = max(0.0, rng.normal(cap, cap * (cv * 0.5)))
+            
+            # Ограничения потока: для 1-го этапа действует Канат, для остальных — наличие запасов в предыдущем WIP
+            if i == 0:
+                flows[i] = min(raw_cap, rope_limit) if use_rope else raw_cap
+            else:
+                # Если этап стоит ДО узкого места и включен Канат, он не производит сверх лимита Каната
+                if use_rope and i < bn_idx:
+                    flows[i] = min(raw_cap, wips[i - 1] / dt, rope_limit)
+                else:
+                    flows[i] = min(raw_cap, wips[i - 1] / dt)
+        
         shipments = min(demand, fg / dt)
         
         # Обновление накопителей (метод Эйлера)
-        wip1 = max(0.0, wip1 + (flow_t1 - flow_t2) * dt)
-        wip2 = max(0.0, wip2 + (flow_t2 - flow_t3) * dt)
-        wip3 = max(0.0, wip3 + (flow_t3 - flow_t4) * dt)
-        wip4 = max(0.0, wip4 + (flow_t4 - flow_t5) * dt)
-        fg = max(0.0, fg + (flow_t5 - shipments) * dt)
+        for i in range(n - 1):
+            wips[i] = max(0.0, wips[i] + (flows[i] - flows[i + 1]) * dt)
+            
+        fg = max(0.0, fg + (flows[-1] - shipments) * dt)
         
-        total_wip = wip1 + wip2 + wip3 + wip4
+        total_wip = float(np.sum(wips))
+        wip_before_bn = float(wips[bn_idx - 1]) if bn_idx > 0 else 0.0
         
         # Финансовый контур
         hourly_throughput = shipments * throughput_per_unit
@@ -103,13 +140,13 @@ def run_simulation(use_rope: bool, total_hours: int, dt: float = 1.0):
         hourly_rope_cost = rope_cost_per_hour if use_rope else 0.0
         
         net_profit += (hourly_throughput - fixed_opex - hourly_holding - hourly_rope_cost) * dt
-        prev_flow_t3 = flow_t3
+        prev_bn_flow = flows[bn_idx]
         
         history.append({
             "Час": t,
             "Total WIP (ед.)": total_wip,
-            "Очередь перед узким местом WIP2": wip2,
-            "Выход узкого места T3": flow_t3,
+            "Очередь перед Барабаном": wip_before_bn,
+            "Выход Барабана": flows[bn_idx],
             "Чистая прибыль (руб.)": net_profit
         })
         
@@ -150,15 +187,15 @@ with col_g1:
     st.line_chart(chart_wip)
 
 with col_g2:
-    st.subheader("Контрольная карта выхода узкого места (T3)")
-    mean_t3 = df_toc["Выход узкого места T3"].mean()
-    mr = df_toc["Выход узкого места T3"].diff().abs().mean()
-    ucl = mean_t3 + 2.66 * mr
-    lcl = max(0.0, mean_t3 - 2.66 * mr)
+    st.subheader(f"Контрольная карта Уилера: {bn_name}")
+    mean_bn = df_toc["Выход Барабана"].mean()
+    mr = df_toc["Выход Барабана"].diff().abs().mean()
+    ucl = mean_bn + 2.66 * mr
+    lcl = max(0.0, mean_bn - 2.66 * mr)
     
     chart_spc = pd.DataFrame({
-        "Выход T3 (ед./час)": df_toc["Выход узкого места T3"].values,
-        "Средняя (CL)": mean_t3,
+        "Выход Барабана (ед./час)": df_toc["Выход Барабана"].values,
+        "Средняя (CL)": mean_bn,
         "Верхняя граница Уилера (UCL)": ucl,
         "Нижняя граница Уилера (LCL)": lcl
     }, index=df_toc["Час"])
@@ -167,6 +204,6 @@ with col_g2:
 # --- УПРАВЛЕНЧЕСКИЙ ВЕРДИКТ (DMN) ---
 st.subheader("Управленческий вердикт и правила DMN")
 if diff_profit > 0:
-    st.success(f"**Рекомендация:** Внедрение правила «Канат» (ограничение запуска по ритму 3-го этапа ~{a_toc} ед./час) сохранит компании **{diff_profit:,.0f} ₽** за {hours} часов за счет снижения замороженного капитала в очереди с {wip_chaos:.0f} до {wip_toc:.0f} единиц.".replace(",", " "))
+    st.success(f"**Рекомендация:** Ограничение запуска задач по ритму узкого места «{bn_name}» (~{bn_cap} ед./час) сохранит компании **{diff_profit:,.0f} ₽** за {hours} часов за счет сокращения незавершенки с {wip_chaos:.0f} до {wip_toc:.0f} единиц.".replace(",", " "))
 else:
-    st.warning("При текущих параметрах затраты на внедрение Каната превышают экономию от снижения запасов. Попробуйте увеличить горизонт анализа или стоимость удержания WIP.")
+    st.warning("При текущих параметрах затраты на поддержание Каната превышают экономию от снижения запасов. Попробуйте увеличить горизонт анализа (введя ключ доступа) или стоимость удержания WIP.")

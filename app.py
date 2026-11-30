@@ -100,10 +100,9 @@ def run_simulation(use_dbr: bool, total_hours: int, dt: float = 1.0):
                 raw = (cap / (rng.pareto(1.5) + 2.0)) if rng.random() < (cv * 0.25) else max(0.0, rng.normal(cap, cap * cv * 0.5))
             raw_caps[i] = raw
             flows[i] = min(raw, wips[i] / dt)
-        # Истинное голодание Барабана: когда его реальный выход оказался ниже его доступной мощности из-за нехватки WIP
         if bn_idx > 0 and flows[bn_idx] < (raw_caps[bn_idx] - 0.1):
             starv += 1
-        wips = max(0.0, wips + (arrivals - flows) * dt)
+        wips[0] = max(0.0, wips[0] + (arrivals - flows[0]) * dt)
         for i in range(1, n):
             wips[i] = max(0.0, wips[i] + (flows[i - 1] - flows[i]) * dt)
         fg = max(0.0, fg + flows[-1] * dt)

@@ -5,6 +5,15 @@ import plotly.graph_objects as go
 
 st.set_page_config(page_title="TOC & SPC Stress-Test | Операционная аналитика", page_icon="📈", layout="wide")
 
+def fmt_hm(hours_val: float) -> str:
+    sign = "-" if hours_val < 0 else ""
+    total_mins = int(round(abs(hours_val) * 60))
+    h = total_mins // 60
+    m = total_mins % 60
+    if h == 0:
+        return f"{sign}{m} мин"
+    return f"{sign}{h} ч {m:02d} мин"
+
 st.markdown("""
 <style>
     .stApp { background-color: #F4F6F9; color: #1E293B; }
@@ -133,7 +142,7 @@ bn_idx, bn_name, bn_cap = bottleneck["index"], bottleneck["name"], bottleneck["c
 pure_cycle_time = sum(1.0 / s["capacity"] for s in stages_data)
 total_init_wip = sum(s["init_wip"] for s in stages_data)
 
-st.info(f"🎯 **Барабан TOC:** **{bn_name}** ({bn_cap} ед./ч) • **Начальное НЗП в системе:** **{total_init_wip:.0f} ед.** • **Чистый Cycle Time:** **{pure_cycle_time * 60:.1f} мин**")
+st.info(f"🎯 **Барабан TOC:** **{bn_name}** ({bn_cap} ед./ч) • **Начальное НЗП в системе:** **{total_init_wip:.0f} ед.** • **Чистый Cycle Time:** **{fmt_hm(pure_cycle_time)}**")
 
 def run_simulation(use_dbr: bool, total_hours: int, dt: float = 1.0):
     steps = int(total_hours / dt)
@@ -185,12 +194,13 @@ df_toc, hold_loss_toc, lost_u_toc = run_simulation(True, hours)
 p_chaos, p_toc = df_chaos["Прибыль"].iloc[-1], df_toc["Прибыль"].iloc[-1]
 diff_p = p_toc - p_chaos
 lt_chaos, lt_toc = df_chaos["LeadTime"].iloc[-1], df_toc["LeadTime"].iloc[-1]
+diff_lt = lt_toc - lt_chaos
 
 k1, k2, k3, k4 = st.columns(4)
 k1.metric("Прибыль С Канатом (TOC)", f"{p_toc:,.0f} ₽".replace(",", " "), delta=f"{diff_p:,.0f} ₽ к хаосу".replace(",", " "))
 k2.metric("Потери на заморозке WIP", f"{hold_loss_toc:,.0f} ₽".replace(",", " "), delta=f"{hold_loss_toc - hold_loss_chaos:,.0f} ₽ экономии".replace(",", " "), delta_color="inverse", help="Прямые денежные потери на хранение и заморозку оборотного капитала в НЗП.")
-k3.metric("Чистый Cycle Time", f"{pure_cycle_time:.2f} ч.", help="Минимальное время обработки заказа без единой минуты ожидания в очередях.")
-k4.metric("Lead Time С Канатом (TOC)", f"{lt_toc:.1f} ч.", delta=f"{lt_toc - lt_chaos:.1f} ч. быстрее".replace(",", " "), delta_color="inverse", help="Полное время выполнения заказа от запуска до отгрузки клиенту.")
+k3.metric("Чистый Cycle Time", fmt_hm(pure_cycle_time), help="Минимальное время обработки заказа без единой минуты ожидания в очередях.")
+k4.metric("Lead Time С Канатом (TOC)", fmt_hm(lt_toc), delta=f"{fmt_hm(diff_lt)} быстрее", delta_color="inverse", help="Полное время выполнения заказа от запуска до отгрузки клиенту.")
 
 tab1, tab2, tab3, tab4 = st.tabs([
     "💰 Финансовый результат (Net Profit)",
@@ -212,12 +222,13 @@ with tab2:
         fig_lt = go.Figure()
         fig_lt.add_trace(go.Scatter(x=df_chaos["Час"], y=df_chaos["LeadTime"], name="Lead Time БЕЗ Каната (Хаос)", line=dict(color="#EF4444", width=2.5, dash="dash")))
         fig_lt.add_trace(go.Scatter(x=df_toc["Час"], y=df_toc["LeadTime"], name="Lead Time С Канатом (TOC)", line=dict(color="#2563EB", width=3), fill="tozeroy", fillcolor="rgba(37, 99, 235, 0.08)"))
-        fig_lt.add_hline(y=pure_cycle_time, line_dash="solid", line_color="#10B981", annotation_text=f"Чистый Cycle Time ({pure_cycle_time:.2f} ч.)")
+        fig_lt.add_hline(y=pure_cycle_time, line_dash="solid", line_color="#10B981", annotation_text=f"Чистый Cycle Time ({fmt_hm(pure_cycle_time)})")
         fig_lt.update_layout(title="Сравнение Lead Time и Cycle Time (часы)", template="plotly_white", hovermode="x unified", height=360, margin=dict(l=15, r=15, t=45, b=15), legend=dict(orientation="h", y=1.02))
         st.plotly_chart(fig_lt, use_container_width=True)
     with c_right:
         fig_buf = go.Figure()
         fig_buf.add_trace(go.Scatter(x=df_chaos["Час"], y=df_chaos["WIP"], name="Общая очередь WIP (Без Каната)", line=dict(color="#F59E0B", width=2.5)))
+        fig_buf.add_trace(go.Scatter(x=df_toc["Час"], y=df_toc["WIP"], name="Общая очередь WIP (С Канатом)", line=dict(color="#2563EB", width=2.5, dash="dot")))
         fig_buf.add_trace(go.Scatter(x=df_toc["Час"], y=df_toc["Буфер"], name="Буфер перед Барабаном (TOC)", line=dict(color="#0D9488", width=3), fill="tozeroy", fillcolor="rgba(13, 148, 136, 0.1)"))
         fig_buf.add_hline(y=buffer_target, line_dash="dash", line_color="#EF4444", annotation_text=f"Цель буфера ({buffer_target:.0f} ед.)")
         fig_buf.update_layout(title="Очереди WIP и Защитный буфер (ед.)", template="plotly_white", hovermode="x unified", height=360, margin=dict(l=15, r=15, t=45, b=15), legend=dict(orientation="h", y=1.02))
@@ -285,5 +296,5 @@ if bn_idx > 0 and lost_throughput_rub > (rope_cost_per_hour * hours * 0.5) and l
 
 if init_before_bn > buffer_target:
     m_w1 = f"🧹 **Разморозка оборотного капитала (DMN-Правило №3):** Избыточное начальное НЗП (**{init_before_bn:.0f} ед.** при целевом буфере **{buffer_target:.0f} ед.**) съело **{hold_loss_toc:,.0f} ₽** на хранении. "
-    m_w2 = f"Канат TOC остановил прием лишних заказов до расчистки завала, вернув деньги в оборот и сократив Lead Time с **{lt_chaos:.1f} ч.** до **{lt_toc:.1f} ч.**"
+    m_w2 = f"Канат TOC остановил прием лишних заказов до расчистки завала, вернув деньги в оборот и сократив Lead Time с **{fmt_hm(lt_chaos)}** до **{fmt_hm(lt_toc)}**."
     st.info((m_w1 + m_w2).replace(",", " "))

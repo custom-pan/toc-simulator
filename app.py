@@ -26,7 +26,7 @@ st.markdown("""
 st.markdown("""
 <div class="hero-banner">
     <h1>📈 Операционный стресс-тест бизнес-процесса</h1>
-    <p>Теория ограничений (DBR) • Карты Шухарта-Уилера (SPC) • Анализ Cycle Time vs Lead Time (Закон Литтла)</p>
+    <p>Теория ограничений (DBR) • Карты Шухарта-Уилера (SPC) • Анализ Cycle Time vs Lead Time • Учёт начального НЗП</p>
 </div>
 """, unsafe_allow_html=True)
 
@@ -50,43 +50,46 @@ with st.sidebar.expander("3. Горизонт и PRO-доступ", expanded=Tru
     else:
         st.caption("Демо-версия: 40 ч. (1 неделя). Для 1000 ч. введите ключ.")
         hours = 40
-with st.expander("⚙️ Архитектура процесса: мощности и вариабельность этапов", expanded=False):
+with st.expander("⚙️ Архитектура процесса: мощности, вариабельность и начальное НЗП (WIP)", expanded=True):
     stages_data = []
-    h1, h2, h3, h4 = st.columns([3, 2, 3, 2])
+    h1, h2, h3, h4, h5 = st.columns([2.2, 1.2, 2.0, 1.0, 1.3])
     h1.markdown("**Название этапа**")
     h2.markdown("**Мощность (ед./ч)**")
     h3.markdown("**Модель вариабельности**")
     h4.markdown("**Разброс (CV %)**")
+    h5.markdown("**Нач. НЗП перед этапом (ед.)**")
     for i in range(num_stages):
-        c1, c2, c3, c4 = st.columns([3, 2, 3, 2])
+        c1, c2, c3, c4, c5 = st.columns([2.2, 1.2, 2.0, 1.0, 1.3])
         def_cap = 8.0 if (i == 2 and num_stages >= 3) else 10.0
         def_name = f"Этап {i+1}" + (" (Узкое место)" if i == 2 else "")
+        def_wip = 15.0 if (i == 2 and num_stages >= 3) else 5.0
         name = c1.text_input(f"n_{i}", value=def_name, key=f"name_{i}", label_visibility="collapsed")
         cap = c2.number_input(f"c_{i}", 0.5, 1000.0, def_cap, 0.5, key=f"cap_{i}", label_visibility="collapsed")
         dist = c3.selectbox(f"d_{i}", ["Нормальный шум (SPC)", "Степенной закон (Черные лебеди)"], key=f"dist_{i}", label_visibility="collapsed")
         cv_p = c4.number_input(f"v_{i}", 0, 100, 25, 5, key=f"cv_{i}", label_visibility="collapsed")
-        stages_data.append({"index": i, "name": name, "capacity": cap, "dist_type": dist, "cv": cv_p / 100.0})
+        init_wip = c5.number_input(f"w_{i}", 0.0, 10000.0, def_wip, 1.0, key=f"wip_{i}", label_visibility="collapsed")
+        stages_data.append({"index": i, "name": name, "capacity": cap, "dist_type": dist, "cv": cv_p / 100.0, "init_wip": init_wip})
 
 bottleneck = min(stages_data, key=lambda x: x["capacity"])
 bn_idx, bn_name, bn_cap = bottleneck["index"], bottleneck["name"], bottleneck["capacity"]
-
-# Чистый Cycle Time (сумма времени обработки 1 единицы на всех этапах без ожидания, в часах)
 pure_cycle_time = sum(1.0 / s["capacity"] for s in stages_data)
+total_init_wip = sum(s["init_wip"] for s in stages_data)
 
-st.info(f"🎯 **Барабан TOC:** **{bn_name}** ({bn_cap} ед./ч) • **Чистый Cycle Time (без очередей):** **{pure_cycle_time * 60:.1f} мин** ({pure_cycle_time:.2f} ч.)")
+st.info(f"🎯 **Барабан TOC:** **{bn_name}** ({bn_cap} ед./ч) • **Начальное НЗП в системе:** **{total_init_wip:.0f} ед.** • **Чистый Cycle Time:** **{pure_cycle_time * 60:.1f} мин**")
 
 def run_simulation(use_dbr: bool, total_hours: int, dt: float = 1.0):
     steps = int(total_hours / dt)
     n = len(stages_data)
     rngs = [np.random.default_rng(111 * (i + 1)) for i in range(n)]
-    wips = np.zeros(n - 1)
+    wips = np.array([s["init_wip"] for s in stages_data], dtype=float)
     fg, net_profit, starv = 0.0, 0.0, 0
     history = []
     prev_bn_flow = bn_cap
     for step in range(steps):
         t = (step + 1) * dt
-        cur_buf = float(np.sum(wips[:bn_idx])) if bn_idx > 0 else 0.0
+        cur_buf = float(np.sum(wips[:bn_idx + 1]))
         rope_limit = (prev_bn_flow + max(0.0, buffer_target - cur_buf)) / dt if use_dbr else float('inf')
+        arrivals = min(demand, rope_limit) if use_dbr else demand
         flows = np.zeros(n)
         for i in range(n):
             cap, cv, dtype, rng = stages_data[i]["capacity"], stages_data[i]["cv"], stages_data[i]["dist_type"], rngs[i]
@@ -94,20 +97,17 @@ def run_simulation(use_dbr: bool, total_hours: int, dt: float = 1.0):
                 raw = max(0.0, rng.normal(cap, cap * cv))
             else:
                 raw = (cap / (rng.pareto(1.5) + 2.0)) if rng.random() < (cv * 0.25) else max(0.0, rng.normal(cap, cap * cv * 0.5))
-            flows[i] = min(raw, rope_limit) if (i == 0 and use_dbr) else (raw if i == 0 else min(raw, wips[i - 1] / dt))
-        if bn_idx > 0 and (wips[bn_idx - 1] / dt) < bn_cap * 0.9:
+            flows[i] = min(raw, wips[i] / dt)
+        if (wips[bn_idx] / dt) < bn_cap * 0.9:
             starv += 1
         shipments = min(demand, fg / dt)
-        for i in range(n - 1):
-            wips[i] = max(0.0, wips[i] + (flows[i] - flows[i + 1]) * dt)
+        wips[0] = max(0.0, wips[0] + (arrivals - flows[0]) * dt)
+        for i in range(1, n):
+            wips[i] = max(0.0, wips[i] + (flows[i - 1] - flows[i]) * dt)
         fg = max(0.0, fg + (flows[-1] - shipments) * dt)
         tot_wip = float(np.sum(wips))
-        buf_bn = float(np.sum(wips[:bn_idx])) if bn_idx > 0 else 0.0
-        
-        # Lead Time по закону Литтла: Cycle Time + Время ожидания в очередях (WIP / Скорость выхода)
-        effective_rate = max(0.5, bn_cap)
-        lead_time = pure_cycle_time + (tot_wip / effective_rate)
-        
+        buf_bn = float(np.sum(wips[:bn_idx + 1]))
+        lead_time = pure_cycle_time + (tot_wip / max(0.5, bn_cap))
         net_profit += (shipments * throughput_per_unit - fixed_opex - tot_wip * holding_cost_rate - (rope_cost_per_hour if use_dbr else 0.0)) * dt
         prev_bn_flow = flows[bn_idx]
         history.append({"Час": t, "WIP": tot_wip, "Буфер": buf_bn, "Выход": flows[bn_idx], "Прибыль": net_profit, "LeadTime": lead_time})
@@ -120,14 +120,12 @@ diff_p = p_toc - p_chaos
 lt_chaos, lt_toc = df_chaos["LeadTime"].iloc[-1], df_toc["LeadTime"].iloc[-1]
 flow_eff = (pure_cycle_time / lt_toc) * 100.0
 
-# --- 4 КАРТОЧКИ KPI (ВКЛЮЧАЯ CYCLE TIME И LEAD TIME) ---
 k1, k2, k3, k4 = st.columns(4)
 k1.metric("Прибыль С Канатом (TOC)", f"{p_toc:,.0f} ₽".replace(",", " "), delta=f"{diff_p:,.0f} ₽ к хаосу".replace(",", " "))
 k2.metric("Чистый Cycle Time", f"{pure_cycle_time:.2f} ч.", help="Чистое время обработки заказа без единой минуты ожидания в очереди.")
-k3.metric("Lead Time С Канатом (TOC)", f"{lt_toc:.1f} ч.", delta=f"{lt_toc - lt_chaos:.1f} ч. к хаосу", delta_color="inverse", help="Полное время выполнения заказа с учетом ожидания в очередях (по закону Литтла).")
+k3.metric("Lead Time С Канатом (TOC)", f"{lt_toc:.1f} ч.", delta=f"{lt_toc - lt_chaos:.1f} ч. к хаосу", delta_color="inverse", help="Полное время выполнения заказа с учетом ожидания в очередях.")
 k4.metric("Эффективность потока", f"{flow_eff:.1f} %", help="Доля чистого времени работы (Cycle Time) в общем времени выполнения заказа (Lead Time).")
 
-# --- ВКЛАДКИ АНАЛИТИКИ ---
 tab1, tab2, tab3 = st.tabs(["⏱️ Cycle Time vs Lead Time и Очереди", "💰 Финансовый результат (Net Profit)", "📉 Карта Уилера (SPC)"])
 
 with tab1:
@@ -142,7 +140,7 @@ with tab1:
     with c_right:
         fig_buf = go.Figure()
         fig_buf.add_trace(go.Scatter(x=df_chaos["Час"], y=df_chaos["WIP"], name="Общая очередь WIP (Без Каната)", line=dict(color="#F59E0B", width=2.5)))
-        fig_buf.add_trace(go.Scatter(x=df_toc["Час"], y=df_toc["Буфер"], name="Защитный буфер перед Барабаном (TOC)", line=dict(color="#0D9488", width=3), fill="tozeroy", fillcolor="rgba(13, 148, 136, 0.1)"))
+        fig_buf.add_trace(go.Scatter(x=df_toc["Час"], y=df_toc["Буфер"], name="Буфер перед Барабаном (TOC)", line=dict(color="#0D9488", width=3), fill="tozeroy", fillcolor="rgba(13, 148, 136, 0.1)"))
         fig_buf.add_hline(y=buffer_target, line_dash="dash", line_color="#EF4444", annotation_text=f"Цель буфера ({buffer_target:.0f} ед.)")
         fig_buf.update_layout(title="Очереди WIP и Защитный буфер (ед.)", template="plotly_white", hovermode="x unified", height=360, margin=dict(l=15, r=15, t=45, b=15), legend=dict(orientation="h", y=1.02))
         st.plotly_chart(fig_buf, use_container_width=True)
@@ -166,10 +164,13 @@ with tab3:
     fig3.update_layout(title=f"Контрольная карта Шухарта-Уилера: {bn_name}", template="plotly_white", hovermode="x unified", height=360, margin=dict(l=15, r=15, t=45, b=15))
     st.plotly_chart(fig3, use_container_width=True)
 
-# --- ВЕРДИКТ DMN ---
 st.subheader("🧠 Управленческий вердикт (DMN-матрица)")
 breakeven = (fixed_opex + rope_cost_per_hour) / throughput_per_unit
 avg_out = df_toc["Выход"].mean()
+init_before_bn = sum(s["init_wip"] for s in stages_data[:bn_idx + 1])
+
+if init_before_bn > buffer_target:
+    st.warning(f"🧹 **Режим расчистки завалов (DMN-Правило №0):** На старте перед узким местом уже скопилось **{init_before_bn:.0f} ед.** НЗП при целевом буфере **{buffer_target:.0f} ед.** Канат TOC временно заблокирует прием новых заказов на 1-й этап, пока система не переварит излишек и не разморозит оборотный капитал.")
 
 st.info(f"⏱️ **Анализ времени потока (Cycle Time vs Lead Time):** Чистое время работы над заказом составляет всего **{pure_cycle_time:.2f} ч.**, но при хаотичном запуске без Каната клиент ждет заказ **{lt_chaos:.1f} ч.** (из-за очередей). Внедрение Каната TOC сокращает Lead Time до **{lt_toc:.1f} ч.** при том же оборудовании и людях.")
 

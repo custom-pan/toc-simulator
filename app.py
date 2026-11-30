@@ -30,17 +30,73 @@ st.markdown("""
 </div>
 """, unsafe_allow_html=True)
 
+PRESETS = {
+    "1. Мелкосерийное производство (Цеха)": {
+        "demand": 9.0, "buffer": 20.0, "margin": 3500.0, "opex": 15000.0, "hold": 80.0, "rope": 300.0,
+        "stages": [
+            ("Замеры и раскрой", 10.0, "Нормальный шум (SPC)", 20, 6.0),
+            ("Подготовка деталей", 10.0, "Нормальный шум (SPC)", 25, 6.0),
+            ("Сборка и покраска", 7.0, "Нормальный шум (SPC)", 25, 18.0),
+            ("Контроль ОТК", 10.0, "Нормальный шум (SPC)", 15, 4.0),
+            ("Доставка и монтаж", 9.0, "Нормальный шум (SPC)", 25, 4.0),
+        ]
+    },
+    "2. B2B-продажи и сложные услуги": {
+        "demand": 10.0, "buffer": 22.0, "margin": 5000.0, "opex": 20000.0, "hold": 100.0, "rope": 400.0,
+        "stages": [
+            ("Квалификация лида", 12.0, "Нормальный шум (SPC)", 25, 8.0),
+            ("Подготовка КП и сметы", 10.0, "Нормальный шум (SPC)", 30, 8.0),
+            ("Согласование договора", 7.0, "Нормальный шум (SPC)", 35, 16.0),
+            ("Выставление счета", 12.0, "Нормальный шум (SPC)", 15, 4.0),
+            ("Закрытие акта", 12.0, "Нормальный шум (SPC)", 15, 4.0),
+        ]
+    },
+    "3. Автосервис (СТО) и ремонт": {
+        "demand": 5.0, "buffer": 12.0, "margin": 4000.0, "opex": 10000.0, "hold": 90.0, "rope": 250.0,
+        "stages": [
+            ("Приемка и диагностика", 6.0, "Нормальный шум (SPC)", 20, 4.0),
+            ("Подбор и заказ запчастей", 6.0, "Степенной закон (Черные лебеди)", 35, 5.0),
+            ("Пост моториста / подъемник", 4.0, "Нормальный шум (SPC)", 25, 12.0),
+            ("Тест-драйв и проверка", 6.0, "Нормальный шум (SPC)", 15, 3.0),
+            ("Выдача авто и оплата", 7.0, "Нормальный шум (SPC)", 15, 3.0),
+        ]
+    },
+    "4. Селлер маркетплейсов и фулфилмент": {
+        "demand": 12.0, "buffer": 28.0, "margin": 800.0, "opex": 5000.0, "hold": 25.0, "rope": 150.0,
+        "stages": [
+            ("Приемка и проверка", 15.0, "Нормальный шум (SPC)", 15, 10.0),
+            ("Упаковка и стикеровка", 14.0, "Нормальный шум (SPC)", 20, 10.0),
+            ("Отгрузка на склад МП", 9.0, "Степенной закон (Черные лебеди)", 30, 22.0),
+            ("Доставка до ПВЗ", 12.0, "Нормальный шум (SPC)", 20, 8.0),
+            ("Выкуп и выплата", 12.0, "Нормальный шум (SPC)", 20, 8.0),
+        ]
+    },
+    "5. ИТ-разработка и внедрение (вкл. ИИ)": {
+        "demand": 6.0, "buffer": 12.0, "margin": 6000.0, "opex": 14000.0, "hold": 120.0, "rope": 350.0,
+        "stages": [
+            ("Сбор требований", 8.0, "Нормальный шум (SPC)", 20, 6.0),
+            ("Проектирование и код", 7.0, "Нормальный шум (SPC)", 30, 6.0),
+            ("Ревью и QA-тест", 4.0, "Степенной закон (Черные лебеди)", 30, 14.0),
+            ("Выкатка в прод", 8.0, "Нормальный шум (SPC)", 15, 3.0),
+            ("Мониторинг SLA", 9.0, "Нормальный шум (SPC)", 15, 3.0),
+        ]
+    }
+}
+
 st.sidebar.markdown("### 🎛️ Панель управления")
+selected_preset = st.sidebar.selectbox("🏢 Отраслевой шаблон бизнеса", list(PRESETS.keys()))
+p_data = PRESETS[selected_preset]
+
 with st.sidebar.expander("1. Поток и Буфер TOC", expanded=True):
-    num_stages = st.slider("Количество этапов", 2, 12, 5)
-    demand = st.number_input("Входящий спрос (заказов/час)", 1.0, 1000.0, 10.0, 1.0)
-    buffer_target = st.number_input("Защитный буфер перед Барабаном (ед.)", 0.0, 500.0, 24.0, 2.0)
+    num_stages = st.slider("Количество этапов", 2, 12, len(p_data["stages"]), key=f"ns_{selected_preset}")
+    demand = st.number_input("Входящий спрос (заказов/час)", 1.0, 1000.0, p_data["demand"], 1.0, key=f"dem_{selected_preset}")
+    buffer_target = st.number_input("Защитный буфер перед Барабаном (ед.)", 0.0, 500.0, p_data["buffer"], 2.0, key=f"buf_{selected_preset}")
 
 with st.sidebar.expander("2. Экономика (Throughput Accounting)", expanded=True):
-    throughput_per_unit = st.number_input("Проход / маржа с 1 заказа (₽)", 10.0, 1000000.0, 1500.0, 100.0)
-    fixed_opex = st.number_input("Постоянные расходы OPEX (₽/час)", 0.0, 1000000.0, 8000.0, 500.0)
-    holding_cost_rate = st.number_input("Стоимость заморозки 1 ед. в WIP (₽/час)", 0.0, 50000.0, 50.0, 10.0)
-    rope_cost_per_hour = st.number_input("Затраты на Канат TOC (₽/час)", 0.0, 50000.0, 200.0, 50.0)
+    throughput_per_unit = st.number_input("Проход / маржа с 1 заказа (₽)", 10.0, 1000000.0, p_data["margin"], 100.0, key=f"mar_{selected_preset}")
+    fixed_opex = st.number_input("Постоянные расходы OPEX (₽/час)", 0.0, 1000000.0, p_data["opex"], 500.0, key=f"opx_{selected_preset}")
+    holding_cost_rate = st.number_input("Стоимость заморозки 1 ед. в WIP (₽/час)", 0.0, 50000.0, p_data["hold"], 10.0, key=f"hld_{selected_preset}")
+    rope_cost_per_hour = st.number_input("Затраты на Канат TOC (₽/час)", 0.0, 50000.0, p_data["rope"], 50.0, key=f"rop_{selected_preset}")
 
 with st.sidebar.expander("3. Горизонт и PRO-доступ", expanded=True):
     access_key = st.text_input("Ключ доступа (PRO-режим)", type="password")
@@ -58,16 +114,18 @@ with st.expander("⚙️ Архитектура процесса: мощност
     h3.markdown("**Модель вариабельности**")
     h4.markdown("**Разброс (CV %)**")
     h5.markdown("**Нач. НЗП перед этапом (ед.)**")
+    dist_opts = ["Нормальный шум (SPC)", "Степенной закон (Черные лебеди)"]
     for i in range(num_stages):
         c1, c2, c3, c4, c5 = st.columns([2.2, 1.2, 2.0, 1.0, 1.3])
-        def_cap = 8.0 if (i == 2 and num_stages >= 3) else 10.0
-        def_name = f"Этап {i+1}" + (" (Узкое место)" if i == 2 else "")
-        def_wip = 15.0 if (i == 2 and num_stages >= 3) else 5.0
-        name = c1.text_input(f"n_{i}", value=def_name, key=f"name_{i}", label_visibility="collapsed")
-        cap = c2.number_input(f"c_{i}", 0.5, 1000.0, def_cap, 0.5, key=f"cap_{i}", label_visibility="collapsed")
-        dist = c3.selectbox(f"d_{i}", ["Нормальный шум (SPC)", "Степенной закон (Черные лебеди)"], key=f"dist_{i}", label_visibility="collapsed")
-        cv_p = c4.number_input(f"v_{i}", 0, 100, 25, 5, key=f"cv_{i}", label_visibility="collapsed")
-        init_wip = c5.number_input(f"w_{i}", 0.0, 10000.0, def_wip, 1.0, key=f"wip_{i}", label_visibility="collapsed")
+        if i < len(p_data["stages"]):
+            def_name, def_cap, def_dist, def_cv, def_wip = p_data["stages"][i]
+        else:
+            def_name, def_cap, def_dist, def_cv, def_wip = f"Этап {i+1}", 10.0, "Нормальный шум (SPC)", 20, 5.0
+        name = c1.text_input(f"n_{i}", value=def_name, key=f"name_{selected_preset}_{i}", label_visibility="collapsed")
+        cap = c2.number_input(f"c_{i}", 0.5, 1000.0, def_cap, 0.5, key=f"cap_{selected_preset}_{i}", label_visibility="collapsed")
+        dist = c3.selectbox(f"d_{i}", dist_opts, index=dist_opts.index(def_dist), key=f"dist_{selected_preset}_{i}", label_visibility="collapsed")
+        cv_p = c4.number_input(f"v_{i}", 0, 100, def_cv, 5, key=f"cv_{selected_preset}_{i}", label_visibility="collapsed")
+        init_wip = c5.number_input(f"w_{i}", 0.0, 10000.0, def_wip, 1.0, key=f"wip_{selected_preset}_{i}", label_visibility="collapsed")
         stages_data.append({"index": i, "name": name, "capacity": cap, "dist_type": dist, "cv": cv_p / 100.0, "init_wip": init_wip})
 
 bottleneck = min(stages_data, key=lambda x: x["capacity"])

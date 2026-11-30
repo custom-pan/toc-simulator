@@ -5,20 +5,19 @@ import plotly.graph_objects as go
 
 st.set_page_config(page_title="TOC & SPC Stress-Test | Операционная аналитика", page_icon="📈", layout="wide")
 
-# --- КАСТОМНЫЙ CSS ДЛЯ ПРЕМИАЛЬНОГО ВИДА ---
 st.markdown("""
 <style>
     .stApp { background-color: #F4F6F9; color: #1E293B; }
     .hero-banner {
         background: linear-gradient(135deg, #0F172A 0%, #1E3A8A 100%);
-        padding: 28px 32px; border-radius: 14px; color: #FFFFFF;
-        margin-bottom: 24px; box-shadow: 0 10px 25px rgba(15, 23, 42, 0.15);
+        padding: 24px 30px; border-radius: 14px; color: #FFFFFF;
+        margin-bottom: 20px; box-shadow: 0 10px 25px rgba(15, 23, 42, 0.15);
     }
-    .hero-banner h1 { color: #FFFFFF !important; font-size: 28px !important; margin: 0 0 8px 0 !important; font-weight: 700; }
-    .hero-banner p { color: #CBD5E1 !important; font-size: 15px !important; margin: 0 !important; }
+    .hero-banner h1 { color: #FFFFFF !important; font-size: 26px !important; margin: 0 0 6px 0 !important; font-weight: 700; }
+    .hero-banner p { color: #CBD5E1 !important; font-size: 14px !important; margin: 0 !important; }
     div[data-testid="stMetric"] {
         background-color: #FFFFFF; border: 1px solid #E2E8F0;
-        padding: 18px 20px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+        padding: 14px 18px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
     }
     section[data-testid="stSidebar"] { background-color: #FFFFFF; border-right: 1px solid #E2E8F0; }
 </style>
@@ -27,11 +26,10 @@ st.markdown("""
 st.markdown("""
 <div class="hero-banner">
     <h1>📈 Операционный стресс-тест бизнес-процесса</h1>
-    <p>Имитационная модель: Теория ограничений (DBR) • Карты Шухарта-Уилера (SPC) • Тяжелые хвосты (Степенные ряды)</p>
+    <p>Теория ограничений (DBR) • Карты Шухарта-Уилера (SPC) • Анализ Cycle Time vs Lead Time (Закон Литтла)</p>
 </div>
 """, unsafe_allow_html=True)
 
-# --- БОКОВАЯ ПАНЕЛЬ ---
 st.sidebar.markdown("### 🎛️ Панель управления")
 with st.sidebar.expander("1. Поток и Буфер TOC", expanded=True):
     num_stages = st.slider("Количество этапов", 2, 12, 5)
@@ -52,7 +50,6 @@ with st.sidebar.expander("3. Горизонт и PRO-доступ", expanded=Tru
     else:
         st.caption("Демо-версия: 40 ч. (1 неделя). Для 1000 ч. введите ключ.")
         hours = 40
-# --- НАСТРОЙКА ЭТАПОВ ---
 with st.expander("⚙️ Архитектура процесса: мощности и вариабельность этапов", expanded=False):
     stages_data = []
     h1, h2, h3, h4 = st.columns([3, 2, 3, 2])
@@ -73,9 +70,11 @@ with st.expander("⚙️ Архитектура процесса: мощност
 bottleneck = min(stages_data, key=lambda x: x["capacity"])
 bn_idx, bn_name, bn_cap = bottleneck["index"], bottleneck["name"], bottleneck["capacity"]
 
-st.info(f"🎯 **Диагностика ограничения (Барабан TOC):** **{bn_name}** (мощность **{bn_cap} ед./час**) • Защитный буфер: **{buffer_target} ед.**")
+# Чистый Cycle Time (сумма времени обработки 1 единицы на всех этапах без ожидания, в часах)
+pure_cycle_time = sum(1.0 / s["capacity"] for s in stages_data)
 
-# --- СИМУЛЯЦИЯ ---
+st.info(f"🎯 **Барабан TOC:** **{bn_name}** ({bn_cap} ед./ч) • **Чистый Cycle Time (без очередей):** **{pure_cycle_time * 60:.1f} мин** ({pure_cycle_time:.2f} ч.)")
+
 def run_simulation(use_dbr: bool, total_hours: int, dt: float = 1.0):
     steps = int(total_hours / dt)
     n = len(stages_data)
@@ -103,39 +102,57 @@ def run_simulation(use_dbr: bool, total_hours: int, dt: float = 1.0):
             wips[i] = max(0.0, wips[i] + (flows[i] - flows[i + 1]) * dt)
         fg = max(0.0, fg + (flows[-1] - shipments) * dt)
         tot_wip = float(np.sum(wips))
+        buf_bn = float(np.sum(wips[:bn_idx])) if bn_idx > 0 else 0.0
+        
+        # Lead Time по закону Литтла: Cycle Time + Время ожидания в очередях (WIP / Скорость выхода)
+        effective_rate = max(0.5, bn_cap)
+        lead_time = pure_cycle_time + (tot_wip / effective_rate)
+        
         net_profit += (shipments * throughput_per_unit - fixed_opex - tot_wip * holding_cost_rate - (rope_cost_per_hour if use_dbr else 0.0)) * dt
         prev_bn_flow = flows[bn_idx]
-        history.append({"Час": t, "WIP": tot_wip, "Выход": flows[bn_idx], "Прибыль": net_profit})
+        history.append({"Час": t, "WIP": tot_wip, "Буфер": buf_bn, "Выход": flows[bn_idx], "Прибыль": net_profit, "LeadTime": lead_time})
     return pd.DataFrame(history), starv
 df_chaos, starv_chaos = run_simulation(False, hours)
 df_toc, starv_toc = run_simulation(True, hours)
 
 p_chaos, p_toc = df_chaos["Прибыль"].iloc[-1], df_toc["Прибыль"].iloc[-1]
 diff_p = p_toc - p_chaos
-w_chaos, w_toc = df_chaos["WIP"].iloc[-1], df_toc["WIP"].iloc[-1]
+lt_chaos, lt_toc = df_chaos["LeadTime"].iloc[-1], df_toc["LeadTime"].iloc[-1]
+flow_eff = (pure_cycle_time / lt_toc) * 100.0
 
-# --- КАРТОЧКИ KPI ---
-k1, k2, k3 = st.columns(3)
-k1.metric("Прибыль БЕЗ Каната (Хаос)", f"{p_chaos:,.0f} ₽".replace(",", " "))
-k2.metric("Прибыль С Канатом и Буфером (TOC)", f"{p_toc:,.0f} ₽".replace(",", " "), delta=f"{diff_p:,.0f} ₽".replace(",", " "))
-k3.metric("Заморожено в очереди (WIP)", f"{w_toc:.1f} ед.", delta=f"{w_toc - w_chaos:.1f} ед.", delta_color="inverse")
+# --- 4 КАРТОЧКИ KPI (ВКЛЮЧАЯ CYCLE TIME И LEAD TIME) ---
+k1, k2, k3, k4 = st.columns(4)
+k1.metric("Прибыль С Канатом (TOC)", f"{p_toc:,.0f} ₽".replace(",", " "), delta=f"{diff_p:,.0f} ₽ к хаосу".replace(",", " "))
+k2.metric("Чистый Cycle Time", f"{pure_cycle_time:.2f} ч.", help="Чистое время обработки заказа без единой минуты ожидания в очереди.")
+k3.metric("Lead Time С Канатом (TOC)", f"{lt_toc:.1f} ч.", delta=f"{lt_toc - lt_chaos:.1f} ч. к хаосу", delta_color="inverse", help="Полное время выполнения заказа с учетом ожидания в очередях (по закону Литтла).")
+k4.metric("Эффективность потока", f"{flow_eff:.1f} %", help="Доля чистого времени работы (Cycle Time) в общем времени выполнения заказа (Lead Time).")
 
-# --- ВКЛАДКИ С ГРАФИКАМИ PLOTLY ---
-tab1, tab2, tab3 = st.tabs(["💰 Финансовый результат", "📦 Очереди и заторы (WIP)", "📉 Карта Уилера (SPC)"])
+# --- ВКЛАДКИ АНАЛИТИКИ ---
+tab1, tab2, tab3 = st.tabs(["⏱️ Cycle Time vs Lead Time и Очереди", "💰 Финансовый результат (Net Profit)", "📉 Карта Уилера (SPC)"])
 
 with tab1:
-    fig1 = go.Figure()
-    fig1.add_trace(go.Scatter(x=df_toc["Час"], y=df_toc["Прибыль"], name="С Канатом и Буфером (TOC)", line=dict(color="#10B981", width=3), fill="tozeroy", fillcolor="rgba(16, 185, 129, 0.08)"))
-    fig1.add_trace(go.Scatter(x=df_chaos["Час"], y=df_chaos["Прибыль"], name="Без Каната (Традиционный подход)", line=dict(color="#EF4444", width=2.5, dash="dash")))
-    fig1.update_layout(title="Накопленная чистая прибыль (Net Profit, ₽)", template="plotly_white", hovermode="x unified", height=380, margin=dict(l=20, r=20, t=45, b=20))
-    st.plotly_chart(fig1, use_container_width=True)
+    c_left, c_right = st.columns(2)
+    with c_left:
+        fig_lt = go.Figure()
+        fig_lt.add_trace(go.Scatter(x=df_chaos["Час"], y=df_chaos["LeadTime"], name="Lead Time БЕЗ Каната (Хаос)", line=dict(color="#EF4444", width=2.5, dash="dash")))
+        fig_lt.add_trace(go.Scatter(x=df_toc["Час"], y=df_toc["LeadTime"], name="Lead Time С Канатом (TOC)", line=dict(color="#2563EB", width=3), fill="tozeroy", fillcolor="rgba(37, 99, 235, 0.08)"))
+        fig_lt.add_hline(y=pure_cycle_time, line_dash="solid", line_color="#10B981", annotation_text=f"Чистый Cycle Time ({pure_cycle_time:.2f} ч.)")
+        fig_lt.update_layout(title="Сравнение Lead Time и Cycle Time (часы)", template="plotly_white", hovermode="x unified", height=360, margin=dict(l=15, r=15, t=45, b=15), legend=dict(orientation="h", y=1.02))
+        st.plotly_chart(fig_lt, use_container_width=True)
+    with c_right:
+        fig_buf = go.Figure()
+        fig_buf.add_trace(go.Scatter(x=df_chaos["Час"], y=df_chaos["WIP"], name="Общая очередь WIP (Без Каната)", line=dict(color="#F59E0B", width=2.5)))
+        fig_buf.add_trace(go.Scatter(x=df_toc["Час"], y=df_toc["Буфер"], name="Защитный буфер перед Барабаном (TOC)", line=dict(color="#0D9488", width=3), fill="tozeroy", fillcolor="rgba(13, 148, 136, 0.1)"))
+        fig_buf.add_hline(y=buffer_target, line_dash="dash", line_color="#EF4444", annotation_text=f"Цель буфера ({buffer_target:.0f} ед.)")
+        fig_buf.update_layout(title="Очереди WIP и Защитный буфер (ед.)", template="plotly_white", hovermode="x unified", height=360, margin=dict(l=15, r=15, t=45, b=15), legend=dict(orientation="h", y=1.02))
+        st.plotly_chart(fig_buf, use_container_width=True)
 
 with tab2:
-    fig2 = go.Figure()
-    fig2.add_trace(go.Scatter(x=df_chaos["Час"], y=df_chaos["WIP"], name="Очередь без Каната", line=dict(color="#F59E0B", width=2.5), fill="tozeroy", fillcolor="rgba(245, 158, 11, 0.1)"))
-    fig2.add_trace(go.Scatter(x=df_toc["Час"], y=df_toc["WIP"], name="Очередь с Канатом TOC", line=dict(color="#2563EB", width=3)))
-    fig2.update_layout(title="Незавершенное производство в системе (Total WIP, ед.)", template="plotly_white", hovermode="x unified", height=380, margin=dict(l=20, r=20, t=45, b=20))
-    st.plotly_chart(fig2, use_container_width=True)
+    fig1 = go.Figure()
+    fig1.add_trace(go.Scatter(x=df_toc["Час"], y=df_toc["Прибыль"], name="С Канатом и Буфером (TOC)", line=dict(color="#10B981", width=3), fill="tozeroy", fillcolor="rgba(16, 185, 129, 0.08)"))
+    fig1.add_trace(go.Scatter(x=df_chaos["Час"], y=df_chaos["Прибыль"], name="Без Каната (Хаос)", line=dict(color="#EF4444", width=2.5, dash="dash")))
+    fig1.update_layout(title="Накопленная чистая прибыль (Net Profit, ₽)", template="plotly_white", hovermode="x unified", height=360, margin=dict(l=15, r=15, t=45, b=15))
+    st.plotly_chart(fig1, use_container_width=True)
 
 with tab3:
     mean_bn = df_toc["Выход"].mean()
@@ -143,16 +160,18 @@ with tab3:
     ucl, lcl = mean_bn + 2.66 * mr, max(0.0, mean_bn - 2.66 * mr)
     fig3 = go.Figure()
     fig3.add_trace(go.Scatter(x=df_toc["Час"], y=df_toc["Выход"], name="Выход Барабана", line=dict(color="#1E3A8A", width=2)))
-    fig3.add_hline(y=ucl, line_dash="dot", line_color="#EF4444", annotation_text="UCL (Верхняя граница)")
-    fig3.add_hline(y=mean_bn, line_dash="solid", line_color="#10B981", annotation_text="CL (Средняя)")
-    fig3.add_hline(y=lcl, line_dash="dot", line_color="#EF4444", annotation_text="LCL (Нижняя граница)")
-    fig3.update_layout(title=f"Контрольная карта Шухарта-Уилера: {bn_name}", template="plotly_white", hovermode="x unified", height=380, margin=dict(l=20, r=20, t=45, b=20))
+    fig3.add_hline(y=ucl, line_dash="dot", line_color="#EF4444", annotation_text="UCL")
+    fig3.add_hline(y=mean_bn, line_dash="solid", line_color="#10B981", annotation_text="CL")
+    fig3.add_hline(y=lcl, line_dash="dot", line_color="#EF4444", annotation_text="LCL")
+    fig3.update_layout(title=f"Контрольная карта Шухарта-Уилера: {bn_name}", template="plotly_white", hovermode="x unified", height=360, margin=dict(l=15, r=15, t=45, b=15))
     st.plotly_chart(fig3, use_container_width=True)
 
 # --- ВЕРДИКТ DMN ---
 st.subheader("🧠 Управленческий вердикт (DMN-матрица)")
 breakeven = (fixed_opex + rope_cost_per_hour) / throughput_per_unit
 avg_out = df_toc["Выход"].mean()
+
+st.info(f"⏱️ **Анализ времени потока (Cycle Time vs Lead Time):** Чистое время работы над заказом составляет всего **{pure_cycle_time:.2f} ч.**, но при хаотичном запуске без Каната клиент ждет заказ **{lt_chaos:.1f} ч.** (из-за очередей). Внедрение Каната TOC сокращает Lead Time до **{lt_toc:.1f} ч.** при том же оборудовании и людях.")
 
 if p_toc < 0:
     st.error(f"🚨 **Убыточная модель:** Убыток за {hours} ч. составил **{p_toc:,.0f} ₽**. Выход Барабана ({avg_out:.1f} ед./ч) ниже точки безубыточности ({breakeven:.1f} ед./ч). Увеличьте мощность «{bn_name}» до **{breakeven*1.15:.1f} ед./ч** или снизьте OPEX до **{avg_out*throughput_per_unit*0.85:,.0f} ₽/ч**.".replace(",", " "))
@@ -161,6 +180,3 @@ else:
 
 if bn_idx > 0 and starv_toc > (hours * 0.15):
     st.warning(f"⚠️ **Дефицит буфера:** Барабан простаивал без задач **{starv_toc} ч. из {hours} ч.** Увеличьте защитный буфер до **{bn_cap * 3:.0f} ед.**")
-
-if diff_p > 0:
-    st.info(f"💡 **Эффект Каната TOC:** Экономия **{diff_p:,.0f} ₽** за счет снижения замороженного WIP с {w_chaos:.0f} до {w_toc:.0f} ед.".replace(",", " "))

@@ -500,6 +500,31 @@ with tab4:
         st.markdown(tx["ab_h2"])
         st.markdown(tx["ab_t2"])
 st.subheader(tx["dmn_hdr"])
+# --- ТРИАДА ГОЛДРАТТА (THROUGHPUT ACCOUNTING: T / I / OE) ---
+total_T_toc = float(df_toc["Ship"].sum()) * throughput_per_unit
+total_T_chaos = float(df_chaos["Ship"].sum()) * throughput_per_unit
+total_OE_toc = (fixed_opex + rope_cost_per_hour) * hours
+end_wip_toc = float(df_toc["WIP"].iloc[-1])
+
+TRIAD_TEXT = {
+    "РУС": (
+        f"📊 **Триада Учета прохода (TOC):** Совокупный Проход (**T**) = **{fmt_money(total_T_toc)}** (против {fmt_money(total_T_chaos)} без Каната) • "
+        f"Запасы в НЗП на финише (**I**) = **{end_wip_toc:.1f} ед.** (потери на заморозке: **{fmt_money(hold_loss_toc)}**) • "
+        f"Операционные расходы (**OE**) = **{fmt_money(total_OE_toc)}**."
+    ),
+    "EN": (
+        f"📊 **Throughput Accounting Triad (TOC):** Total Throughput (**T**) = **{fmt_money(total_T_toc)}** (vs {fmt_money(total_T_chaos)} without Rope) • "
+        f"Ending WIP Inventory (**I**) = **{end_wip_toc:.1f} units** (holding cost: **{fmt_money(hold_loss_toc)}**) • "
+        f"Operating Expenses (**OE**) = **{fmt_money(total_OE_toc)}**."
+    ),
+    "中文": (
+        f"📊 **约束理论有效产出三要素 (TOC)：** 总有效产出 (**T**) = **{fmt_money(total_T_toc)}** (无绳子控制为 {fmt_money(total_T_chaos)}) • "
+        f"期末在制品库存 (**I**) = **{end_wip_toc:.1f} 件** (持有成本：**{fmt_money(hold_loss_toc)}**) • "
+        f"运营费用 (**OE**) = **{fmt_money(total_OE_toc)}**。"
+    )
+}
+st.markdown(TRIAD_TEXT[lang])
+
 avg_shipments = df_toc["Ship"].mean()
 avg_holding_cost = df_toc["Hold"].mean()
 total_hourly_burn = fixed_opex + rope_cost_per_hour + avg_holding_cost
@@ -508,6 +533,7 @@ lost_throughput_rub = lost_u_toc * throughput_per_unit
 init_before_bn = sum(s["init_wip"] for s in stages_data[:bn_idx + 1])
 
 dmn_notes = []
+dmn_notes.append(TRIAD_TEXT[lang].replace("**", ""))  # <-- ВОТ ЭТУ ОДНУ СТРОКУ ДОБАВЬТЕ СЮДА
 if p_toc < 0:
     max_safe_opex = max(0.0, (avg_shipments * throughput_per_unit - avg_holding_cost - rope_cost_per_hour) * 0.9)
     rec_cap = max(bn_cap * 1.15, real_breakeven_units * 1.1)

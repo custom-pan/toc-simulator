@@ -127,13 +127,12 @@ df_toc, hold_loss_toc, lost_u_toc = run_simulation(True, hours)
 p_chaos, p_toc = df_chaos["Прибыль"].iloc[-1], df_toc["Прибыль"].iloc[-1]
 diff_p = p_toc - p_chaos
 lt_chaos, lt_toc = df_chaos["LeadTime"].iloc[-1], df_toc["LeadTime"].iloc[-1]
-wip_toc_end = df_toc["WIP"].iloc[-1]
 
 k1, k2, k3, k4 = st.columns(4)
 k1.metric("Прибыль С Канатом (TOC)", f"{p_toc:,.0f} ₽".replace(",", " "), delta=f"{diff_p:,.0f} ₽ к хаосу".replace(",", " "))
-k2.metric("Потери на заморозке WIP", f"{hold_loss_toc:,.0f} ₽".replace(",", " "), delta=f"{hold_loss_toc - hold_loss_chaos:,.0f} ₽ экономии".replace(",", " "), delta_color="inverse")
-k3.metric("Чистый Cycle Time", f"{pure_cycle_time:.2f} ч.")
-k4.metric("Lead Time С Канатом (TOC)", f"{lt_toc:.1f} ч.", delta=f"{lt_toc - lt_chaos:.1f} ч. быстрее".replace(",", " "), delta_color="inverse")
+k2.metric("Потери на заморозке WIP", f"{hold_loss_toc:,.0f} ₽".replace(",", " "), delta=f"{hold_loss_toc - hold_loss_chaos:,.0f} ₽ экономии".replace(",", " "), delta_color="inverse", help="Прямые денежные потери на хранение и заморозку оборотного капитала в НЗП.")
+k3.metric("Чистый Cycle Time", f"{pure_cycle_time:.2f} ч.", help="Минимальное время обработки заказа без единой минуты ожидания в очередях.")
+k4.metric("Lead Time С Канатом (TOC)", f"{lt_toc:.1f} ч.", delta=f"{lt_toc - lt_chaos:.1f} ч. быстрее".replace(",", " "), delta_color="inverse", help="Полное время выполнения заказа от запуска до отгрузки клиенту.")
 
 tab1, tab2, tab3 = st.tabs(["💰 Финансовый результат (Net Profit)", "⏱️ Cycle Time vs Lead Time и Буфер", "📉 Карта Уилера (SPC)"])
 
@@ -172,68 +171,35 @@ with tab3:
     fig3.add_hline(y=lcl, line_dash="dot", line_color="#EF4444", annotation_text="LCL")
     fig3.update_layout(title=f"Контрольная карта Шухарта-Уилера: {bn_name}", template="plotly_white", hovermode="x unified", height=360, margin=dict(l=15, r=15, t=45, b=15))
     st.plotly_chart(fig3, use_container_width=True)
-# --- ЦЕЛЕВОЙ ОПТИМИЗАТОР LEAD TIME ---
-st.subheader("🎯 Целевой оптимизатор: Как снизить Lead Time без потери чистой прибыли")
 
-current_lt_rounded = round(lt_toc, 1)
-min_slider_val = round(pure_cycle_time * 0.5, 2)
-max_slider_val = max(round(lt_chaos, 1), round(current_lt_rounded + 2.0, 1))
-
-target_lt = st.slider(
-    f"Текущий расчетный Lead Time = {current_lt_rounded:.1f} ч. Сдвиньте ползунок влево для подбора настроек:",
-    min_value=min_slider_val,
-    max_value=max_slider_val,
-    value=min(current_lt_rounded, max_slider_val),
-    step=0.1
-)
-
-if abs(target_lt - current_lt_rounded) < 0.05:
-    st.caption("👈 Ползунок установлен в текущее расчетное значение Lead Time. Передвиньте его влево, чтобы увидеть пошаговый план ускорения потока или расчет потребности в CAPEX.")
-elif target_lt > current_lt_rounded:
-    st.info(f"ℹ️ Выбран срок (**{target_lt:.1f} ч.**) больше текущего (**{current_lt_rounded:.1f} ч.**). Текущие настройки уже выполняют заказ быстрее.")
-else:
-    st.markdown(f"**План действий для снижения Lead Time с {current_lt_rounded:.1f} ч. до {target_lt:.1f} ч.:**")
-    if target_lt <= pure_cycle_time:
-        m_cap1 = f"🚫 **Невозможно без радикального CAPEX (смена технологии):** Желаемый срок (**{target_lt:.2f} ч.**) меньше чистого времени обработки заказа без единой секунды ожидания (**Cycle Time = {pure_cycle_time:.2f} ч.**). "
-        m_cap2 = "Никакое сжатие очередей и буферов не поможет — необходимы капитальные инвестиции (CAPEX) в замену оборудования или реинжиниринг технологии этапов."
-        st.error(m_cap1 + m_cap2)
-    else:
-        max_allowed_wip = (target_lt - pure_cycle_time) * bn_cap
-        min_safe_buffer = bn_cap * 1.5
-        upstream_stages = stages_data[:bn_idx]
-        noisy_stages = [s for s in upstream_stages if s["cv"] >= 0.15 or s["dist_type"] == "Степенной закон (Черные лебеди)"]
-        if max_allowed_wip >= min_safe_buffer:
-            new_buf = max(1.0, max_allowed_wip * 0.85)
-            m_org1 = f"✅ **1. Организационное решение (БЕЗ CAPEX — регулировка буфера и Каната):** По закону Литтла для срока **{target_lt:.1f} ч.** суммарное НЗП в системе не должно превышать **{max_allowed_wip:.1f} ед.** (сейчас WIP = **{wip_toc_end:.1f} ед.**, буфер = **{buffer_target:.0f} ед.**). "
-            m_org2 = f"**Действие:** Уменьшите «Защитный буфер перед Барабаном» с **{buffer_target:.0f}** до **{new_buf:.0f} ед.** и дождитесь расчистки начального НЗП."
-            st.success(m_org1 + m_org2)
-            if noisy_stages:
-                st_list = ", ".join([f"«{s['name']}» (CV {int(s['cv']*100)}%)" for s in noisy_stages])
-                m_spc = f"📉 **2. Защита прибыли от сбоев (SPC-стабилизация без CAPEX):** При сжатии буфера до **{new_buf:.0f} ед.** возрастает риск простоя узкого места. Чтобы не потерять прибыль, снизьте вариабельность (`CV%`) до **10–15%** и устраните «черных лебедей» на этапах: **{st_list}**."
-                st.info(m_spc)
-        else:
-            needed_bn_cap = max(bn_cap * 1.1, max(min_safe_buffer, wip_toc_end * 0.6) / max(0.1, (target_lt - pure_cycle_time)))
-            added_profit_pot = (needed_bn_cap - bn_cap) * hours * throughput_per_unit
-            m_w1 = f"⚠️ **Невозможно выполнить без CAPEX (требуется расширение узкого места):** Для срока **{target_lt:.1f} ч.** при текущей мощности «{bn_name}» (**{bn_cap:.1f} ед./ч**) допустимое НЗП должно быть не более **{max_allowed_wip:.1f} ед.** "
-            m_w2 = f"Это ниже минимально безопасного буфера (**{min_safe_buffer:.1f} ед.**) — сжатие очереди до этого уровня вызовет постоянное голодание Барабана и падение чистой прибыли."
-            st.warning(m_w1 + m_w2)
-            m_c1 = f"🏗️ **Расчет CAPEX-решения (расширение мощности):** Чтобы достичь **Lead Time = {target_lt:.1f} ч.** и сохранить прибыль, инвестируйте в расширение мощности **«{bn_name}»** с **{bn_cap:.1f}** минимум до **{needed_bn_cap:.1f} ед./ч** (наем специалистов, вторая смена или новое оборудование). "
-            m_c2 = f"При наличии спроса это даст потенциал роста Прохода до **+{added_profit_pot:,.0f} ₽** за {hours} ч. (инвестиции оправданы, если CAPEX ниже этой суммы).".replace(",", " ")
-            st.info(m_c1 + m_c2)
-
-# --- ВЕРДИКТ DMN ---
-st.subheader("🧠 Общий управленческий вердикт (DMN-матрица)")
+# --- ВЕРДИКТ DMN (СТРОГО С ПОЗИЦИИ МАКСИМИЗАЦИИ ЧИСТОЙ ПРИБЫЛИ И ПРОХОДА) ---
+st.subheader("🧠 Управленческий вердикт (DMN-матрица)")
 avg_shipments = df_toc["Отгрузки"].mean()
 avg_holding_cost = df_toc["HoldingCost"].mean()
 total_hourly_burn = fixed_opex + rope_cost_per_hour + avg_holding_cost
 real_breakeven_units = total_hourly_burn / throughput_per_unit
+lost_throughput_rub = lost_u_toc * throughput_per_unit
+init_before_bn = sum(s["init_wip"] for s in stages_data[:bn_idx + 1])
 
 if p_toc < 0:
     max_safe_opex = max(0.0, (avg_shipments * throughput_per_unit - avg_holding_cost - rope_cost_per_hour) * 0.9)
     rec_cap = max(bn_cap * 1.15, real_breakeven_units * 1.1)
-    m_e1 = f"🚨 **Убыточная экономика потока:** Чистый убыток за {hours} ч. составил **{p_toc:,.0f} ₽**. "
-    m_e2 = f"Для покрытия расходов ({total_hourly_burn:,.0f} ₽/ч) нужен Проход не ниже **{real_breakeven_units:.1f} ед./ч** (факт: **{avg_shipments:.1f} ед./ч**). Увеличьте мощность «{bn_name}» до **{rec_cap:.1f} ед./ч** или снизьте OPEX до **{max_safe_opex:,.0f} ₽/ч**."
-    st.error((m_e1 + m_e2).replace(",", " "))
+    m1 = f"🚨 **Убыточная экономика потока (DMN-Правило №1):** Чистый убыток за {hours} ч. составил **{p_toc:,.0f} ₽**. "
+    m2 = f"Для покрытия OPEX ({fixed_opex:,.0f} ₽/ч), Каната ({rope_cost_per_hour:,.0f} ₽/ч) и заморозки НЗП ({avg_holding_cost:,.0f} ₽/ч) нужен Проход не ниже **{real_breakeven_units:.1f} ед./ч** (факт: **{avg_shipments:.1f} ед./ч**). "
+    m3 = f"Рычаг роста прибыли: расширьте узкое место «{bn_name}» до **{rec_cap:.1f} ед./ч** или снизьте OPEX до **{max_safe_opex:,.0f} ₽/ч**."
+    st.error((m1 + m2 + m3).replace(",", " "))
 else:
-    m_s1 = f"✅ **Прибыльная модель:** Чистая прибыль за {hours} ч. составила **{p_toc:,.0f} ₽** (на **{diff_p:,.0f} ₽** выше, чем при традиционном управлении без Каната TOC)."
-    st.success(m_s1.replace(",", " "))
+    m_ok = f"✅ **Прибыльная модель (DMN-Правило №1):** Чистая прибыль за {hours} ч. составила **{p_toc:,.0f} ₽** (на **{diff_p:,.0f} ₽** выше, чем при управлении без Каната TOC за счет сокращения потерь на заморозке НЗП на **{hold_loss_chaos - hold_loss_toc:,.0f} ₽**)."
+    st.success(m_ok.replace(",", " "))
+
+if bn_idx > 0 and lost_throughput_rub > (rope_cost_per_hour * hours * 0.5) and lost_u_toc > (bn_cap * hours * 0.08):
+    added_buffer_cost = (bn_cap * 0.5) * holding_cost_rate * hours
+    if lost_throughput_rub > added_buffer_cost:
+        m_b1 = f"💰 **Точка роста Прохода (DMN-Правило №2 — Недобор прибыли на Барабане):** Из-за нехватки буфера перед «{bn_name}» система потеряла **{lost_u_toc:.1f} ед.** Прохода на сумму **{lost_throughput_rub:,.0f} ₽**. "
+        m_b2 = f"Увеличение буфера до **{buffer_target + bn_cap * 0.5:.0f} ед.** обойдется в **{added_buffer_cost:,.0f} ₽** на хранение, но принесет до **{lost_throughput_rub - added_buffer_cost:,.0f} ₽** чистой дополнительной прибыли."
+        st.warning((m_b1 + m_b2).replace(",", " "))
+
+if init_before_bn > buffer_target:
+    m_w1 = f"🧹 **Разморозка оборотного капитала (DMN-Правило №3):** Избыточное начальное НЗП (**{init_before_bn:.0f} ед.** при целевом буфере **{buffer_target:.0f} ед.**) съело **{hold_loss_toc:,.0f} ₽** на хранении. "
+    m_w2 = f"Канат TOC остановил прием лишних заказов до расчистки завала, вернув деньги в оборот и сократив Lead Time с **{lt_chaos:.1f} ч.** до **{lt_toc:.1f} ч.**"
+    st.info((m_w1 + m_w2).replace(",", " "))

@@ -559,7 +559,7 @@ if init_before_bn > buffer_target:
 
 # --- ГЕНЕРАЦИЯ ОТЧЕТА (ТОЛЬКО ДЛЯ PRO-ДОСТУПА) ---
 # Укажите ниже вашу ссылку на Boosty, Telegram или Яндекс Форму:
-PAYMENT_URL = "mailto:custom.pan@:gmail.com."
+PAYMENT_URL = "mailto:custom.pan@gmail.com."
 
 is_pro = check_pro_key(access_key)
 

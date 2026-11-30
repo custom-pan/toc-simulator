@@ -533,7 +533,7 @@ if init_before_bn > buffer_target:
 
 # --- ГЕНЕРАЦИЯ ОТЧЕТА (ТОЛЬКО ДЛЯ PRO-ДОСТУПА) ---
 # Укажите ниже вашу ссылку на Boosty, Telegram или Яндекс Форму:
-PAYMENT_URL = "https://t.me"
+PAYMENT_URL = "mailto:custom.pan@://gmail.com."
 
 is_pro = check_pro_key(access_key)
 
@@ -563,10 +563,23 @@ if is_pro:
     )
 else:
     pro_promo = {
-        "РУС": ("🔒 **Выгрузка управленческого отчета (HTML/PDF) и прогноз до 1000 часов доступны в PRO-версии.**", "💳 Получить PRO-ключ (990 ₽ / 30 дней)"),
-        "EN": ("🔒 **Management Report Export (HTML/PDF) & 1000-hour horizon are available in PRO mode.**", "💳 Get PRO Access Key ($15 / 30 days)"),
-        "中文": ("🔒 **管理分析报告导出 (HTML/PDF) 及 1000 小时仿真周期仅限 PRO 专业版使用。**", "💳 获取 PRO 专业版密钥 (¥99 / 30天)")
+        "РУС": (
+            "🔒 **Выгрузка управленческого отчета (HTML/PDF) и прогноз до 1000 часов доступны в расширенном режиме.**\n\n"
+            "📩 Для получения бесплатного тестового ключа доступа напишите на почту: **`custom.pan@gmail.com`** (или нажмите кнопку ниже).",
+            "✉️ Запросить тестовый ключ по почте"
+        ),
+        "EN": (
+            "🔒 **Management Report Export (HTML/PDF) & 1000-hour horizon are available in Extended Mode.**\n\n"
+            "📩 To request a free trial access key, email **`custom.pan@gmail.com`** or click the button below.",
+            "✉️ Request Free Trial Key via Email"
+        ),
+        "中文": (
+            "🔒 **管理分析报告导出 (HTML/PDF) 及 1000 小时仿真周期仅限扩展版使用。**\n\n"
+            "📩 如需申请免费试用密钥，请发送邮件至 **`custom.pan@gmail.com`** 或点击下方按钮。",
+            "✉️ 通过邮件申请免费试用密钥"
+        )
     }
+
     promo_txt, btn_txt = pro_promo[lang]
     st.info(promo_txt)
     st.link_button(btn_txt, PAYMENT_URL)

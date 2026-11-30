@@ -1,3 +1,5 @@
+import json
+from datetime import datetime
 import streamlit as st
 import numpy as np
 import pandas as pd
@@ -31,6 +33,10 @@ T["РУС"] = {
     "key_ok": "PRO-режим активен (до 1000 ч.)",
     "key_demo": "Демо-версия: 40 ч. (1 неделя). Для 1000 ч. введите ключ.",
     "horizon": "Горизонт прогноза (часов)",
+    "sec4": "💾 Сохранение и загрузка модели",
+    "btn_save_cfg": "📥 Скачать настройки (.json)",
+    "lbl_load_cfg": "📤 Загрузить ранее сохраненный .json",
+    "msg_loaded": "✅ Настройки клиента загружены из файла!",
     "arch": "⚙️ Архитектура процесса: мощности, вариабельность и начальное НЗП (WIP)",
     "col_name": "Название этапа", "col_cap": "Мощность (ед./ч)", "col_dist": "Модель вариабельности",
     "col_cv": "Разброс (CV %)", "col_wip": "Нач. НЗП (ед.)",
@@ -49,6 +55,7 @@ T["РУС"] = {
     "g3_title": "Очереди WIP и Защитный буфер (ед.)", "g3_wch": "Общая очередь WIP (Без Каната)", "g3_wtoc": "Общая очередь WIP (С Канатом)", "g3_buf": "Буфер перед Барабаном (TOC)", "g3_tgt": "Цель буфера ({buf} ед.)",
     "g4_title": "Контрольная карта Шухарта-Уилера: {bn}", "g4_out": "Выход Барабана",
     "dmn_hdr": "🧠 Управленческий вердикт (DMN-матрица)",
+    "btn_rep": "📄 Скачать управленческий отчет (HTML / Печать в PDF)",
     "dmn_loss": "🚨 **Убыточная экономика потока (DMN-Правило №1):** Убыток за {h} ч. составил **{p}**. Для покрытия расходов ({burn}/ч) нужен Проход не ниже **{be} ед./ч** (факт: **{act} ед./ч**). Расширьте «{bn}» до **{rcap} ед./ч** или снизьте OPEX до **{ropex}/ч**.",
     "dmn_win": "✅ **Прибыльная модель (DMN-Правило №1):** Чистая прибыль за {h} ч. составила **{p}** (на **{diff}** выше, чем без Каната TOC за счет экономии на заморозке НЗП **{hsav}**).",
     "dmn_buf": "💰 **Точка роста Прохода (DMN-Правило №2):** Из-за нехватки буфера перед «{bn}» потеряно **{lu} ед.** Прохода (**{lrub}**). Увеличение буфера до **{nbuf} ед.** обойдется в **{bcost}** на хранение, но принесет до **{bnet}** чистой прибыли.",
@@ -80,6 +87,10 @@ T["EN"] = {
     "key_ok": "PRO mode active (up to 1000 hrs)",
     "key_demo": "Demo mode: 40 hrs (1 week). Enter key for 1000 hrs.",
     "horizon": "Simulation horizon (hours)",
+    "sec4": "💾 Save & Load Model",
+    "btn_save_cfg": "📥 Download Settings (.json)",
+    "lbl_load_cfg": "📤 Load saved .json file",
+    "msg_loaded": "✅ Client settings loaded from file!",
     "arch": "⚙️ Process Architecture: Capacities, Variability & Initial WIP",
     "col_name": "Stage Name", "col_cap": "Capacity (u/hr)", "col_dist": "Variability Model",
     "col_cv": "Spread (CV %)", "col_wip": "Init. WIP (units)",
@@ -98,6 +109,7 @@ T["EN"] = {
     "g3_title": "WIP Queues & Protective Buffer (units)", "g3_wch": "Total WIP (Without Rope)", "g3_wtoc": "Total WIP (With Rope)", "g3_buf": "Buffer before Drum (TOC)", "g3_tgt": "Buffer Target ({buf} units)",
     "g4_title": "Shewhart-Wheeler Control Chart: {bn}", "g4_out": "Drum Output",
     "dmn_hdr": "🧠 Management Verdict (DMN Matrix)",
+    "btn_rep": "📄 Download Management Report (HTML / Print to PDF)",
     "dmn_loss": "🚨 **Unprofitable Flow (DMN Rule #1):** Net loss over {h} hrs is **{p}**. To cover total costs ({burn}/hr), Throughput must be at least **{be} u/hr** (actual: **{act} u/hr**). Expand «{bn}» to **{rcap} u/hr** or cut OPEX to **{ropex}/hr**.",
     "dmn_win": "✅ **Profitable Model (DMN Rule #1):** Net profit over {h} hrs is **{p}** (**{diff}** higher than without TOC Rope, saving **{hsav}** in WIP holding costs).",
     "dmn_buf": "💰 **Throughput Growth Point (DMN Rule #2):** Buffer starvation before «{bn}» lost **{lu} units** of Throughput (**{lrub}**). Increasing buffer to **{nbuf} units** costs **{bcost}** in holding, yielding up to **{bnet}** net gain.",
@@ -130,6 +142,10 @@ T["中文"] = {
     "key_ok": "专业版已激活 (最长 1000 小时)",
     "key_demo": "演示版：40 小时 (1周)。输入密钥解锁 1000 小时。",
     "horizon": "仿真预测周期 (小时)",
+    "sec4": "💾 保存与加载模型参数",
+    "btn_save_cfg": "📥 导出配置文件 (.json)",
+    "lbl_load_cfg": "📤 导入已保存的 .json 文件",
+    "msg_loaded": "✅ 已成功加载客户配置文件！",
     "arch": "⚙️ 流程架构：产能、波动率与期初在制品 (WIP)",
     "col_name": "阶段名称", "col_cap": "产能 (件/小时)", "col_dist": "波动分布模型",
     "col_cv": "波动率 (CV %)", "col_wip": "期初 WIP (件)",
@@ -148,6 +164,7 @@ T["中文"] = {
     "g3_title": "在制品队列 (WIP) 与保护缓冲 (件)", "g3_wch": "总在制品 WIP (无绳子)", "g3_wtoc": "总在制品 WIP (有绳子)", "g3_buf": "瓶颈前保护缓冲 (TOC)", "g3_tgt": "目标缓冲 ({buf} 件)",
     "g4_title": "休哈特-惠勒控制图：{bn}", "g4_out": "瓶颈实际产出",
     "dmn_hdr": "🧠 管理决策建议 (DMN 规则矩阵)",
+    "btn_rep": "📄 下载管理分析报告 (HTML / 打印为 PDF)",
     "dmn_loss": "🚨 **流程亏损预警 (DMN 规则 #1)：** {h} 小时内净亏损 **{p}**。为覆盖总成本 ({burn}/小时)，有效产出需达到 **{be} 件/小时** (实际：**{act} 件/小时**)。建议将「{bn}」扩产至 **{rcap} 件/小时**，或将 OPEX 降至 **{ropex}/小时**。",
     "dmn_win": "✅ **盈利模型 (DMN 规则 #1)：** {h} 小时内净利润为 **{p}** (较无 TOC 绳子控制高出 **{diff}**，其中减少在制品积压损失 **{hsav}**)。",
     "dmn_buf": "💰 **有效产出增长点 (DMN 规则 #2)：** 因「{bn}」前缓冲不足导致停工损失 **{lu} 件**有效产出 (**{lrub}**)。将缓冲增至 **{nbuf} 件**仅增加 **{bcost}** 持有成本，却可带来高达 **{bnet}** 的净收益。",
@@ -249,18 +266,33 @@ st.sidebar.markdown(f"### {tx['panel']}")
 selected_preset = st.sidebar.selectbox(tx["preset_lbl"], list(PRESETS.keys()))
 p_data = PRESETS[selected_preset]
 
+loaded_cfg = None
+with st.sidebar.expander(tx["sec4"], expanded=False):
+    uploaded_file = st.file_uploader(tx["lbl_load_cfg"], type=["json"], key="cfg_uploader")
+    if uploaded_file is not None:
+        try:
+            loaded_cfg = json.load(uploaded_file)
+            st.success(tx["msg_loaded"])
+        except Exception:
+            st.error("Invalid JSON file")
+    save_slot = st.empty()
+
+cfg_src = loaded_cfg if loaded_cfg else p_data
+cfg_tag = f"custom_{uploaded_file.name}" if uploaded_file else selected_preset
+
 with st.sidebar.expander(tx["sec1"], expanded=True):
-    transfer_mode = st.radio(tx["mode_lbl"], [tx["mode_batch"], tx["mode_op"]], index=0)
+    def_mode_idx = 1 if (loaded_cfg and loaded_cfg.get("one_piece")) else 0
+    transfer_mode = st.radio(tx["mode_lbl"], [tx["mode_batch"], tx["mode_op"]], index=def_mode_idx, key=f"tm_{cfg_tag}")
     is_one_piece = (transfer_mode == tx["mode_op"])
-    num_stages = st.slider(tx["num_st"], 2, 12, len(p_data["stages"]), key=f"ns_{selected_preset}")
-    demand = st.number_input(tx["demand"], 1.0, 1000.0, p_data["demand"], 1.0, key=f"dem_{selected_preset}")
-    buffer_target = st.number_input(tx["buffer"], 0.0, 500.0, p_data["buffer"], 2.0, key=f"buf_{selected_preset}")
+    num_stages = st.slider(tx["num_st"], 2, 12, len(cfg_src["stages"]), key=f"ns_{cfg_tag}")
+    demand = st.number_input(tx["demand"], 1.0, 1000.0, float(cfg_src["demand"]), 1.0, key=f"dem_{cfg_tag}")
+    buffer_target = st.number_input(tx["buffer"], 0.0, 500.0, float(cfg_src["buffer"]), 2.0, key=f"buf_{cfg_tag}")
 
 with st.sidebar.expander(tx["sec2"], expanded=True):
-    throughput_per_unit = st.number_input(tx["margin"], 10.0, 1000000.0, p_data["margin"], 100.0, key=f"mar_{selected_preset}")
-    fixed_opex = st.number_input(tx["opex"], 0.0, 1000000.0, p_data["opex"], 500.0, key=f"opx_{selected_preset}")
-    holding_cost_rate = st.number_input(tx["hold"], 0.0, 50000.0, p_data["hold"], 10.0, key=f"hld_{selected_preset}")
-    rope_cost_per_hour = st.number_input(tx["rope"], 0.0, 50000.0, p_data["rope"], 50.0, key=f"rop_{selected_preset}")
+    throughput_per_unit = st.number_input(tx["margin"], 10.0, 1000000.0, float(cfg_src["margin"]), 100.0, key=f"mar_{cfg_tag}")
+    fixed_opex = st.number_input(tx["opex"], 0.0, 1000000.0, float(cfg_src["opex"]), 500.0, key=f"opx_{cfg_tag}")
+    holding_cost_rate = st.number_input(tx["hold"], 0.0, 50000.0, float(cfg_src["hold"]), 10.0, key=f"hld_{cfg_tag}")
+    rope_cost_per_hour = st.number_input(tx["rope"], 0.0, 50000.0, float(cfg_src["rope"]), 50.0, key=f"rop_{cfg_tag}")
 
 with st.sidebar.expander(tx["sec3"], expanded=True):
     access_key = st.text_input(tx["key_lbl"], type="password")
@@ -281,19 +313,34 @@ with st.expander(tx["arch"], expanded=True):
     dist_opts = [tx["dist_norm"], tx["dist_pow"]]
     for i in range(num_stages):
         c1, c2, c3, c4, c5 = st.columns([2.2, 1.2, 2.0, 1.0, 1.3])
-        if i < len(p_data["stages"]):
-            names_dict, def_cap, d_code, def_cv, def_wip = p_data["stages"][i]
-            def_name = names_dict[lang]
+        if i < len(cfg_src["stages"]):
+            st_item = cfg_src["stages"][i]
+            raw_name, def_cap, d_code, def_cv, def_wip = st_item[0], float(st_item[1]), st_item[2], int(st_item[3]), float(st_item[4])
+            def_name = raw_name[lang] if isinstance(raw_name, dict) else str(raw_name)
             def_dist = tx["dist_norm"] if d_code == "norm" else tx["dist_pow"]
         else:
             def_name, def_cap, def_dist, def_cv, def_wip = f"{tx['stage_def']} {i+1}", 10.0, tx["dist_norm"], 20, 5.0
-        name = c1.text_input(f"n_{i}", value=def_name, key=f"name_{selected_preset}_{lang}_{i}", label_visibility="collapsed")
-        cap = c2.number_input(f"c_{i}", 0.5, 1000.0, def_cap, 0.5, key=f"cap_{selected_preset}_{i}", label_visibility="collapsed")
-        dist = c3.selectbox(f"d_{i}", dist_opts, index=dist_opts.index(def_dist), key=f"dist_{selected_preset}_{lang}_{i}", label_visibility="collapsed")
-        cv_p = c4.number_input(f"v_{i}", 0, 100, def_cv, 5, key=f"cv_{selected_preset}_{i}", label_visibility="collapsed")
-        init_wip = c5.number_input(f"w_{i}", 0.0, 10000.0, def_wip, 1.0, key=f"wip_{selected_preset}_{i}", label_visibility="collapsed")
+        name = c1.text_input(f"n_{i}", value=def_name, key=f"name_{cfg_tag}_{lang}_{i}", label_visibility="collapsed")
+        cap = c2.number_input(f"c_{i}", 0.5, 1000.0, def_cap, 0.5, key=f"cap_{cfg_tag}_{i}", label_visibility="collapsed")
+        dist = c3.selectbox(f"d_{i}", dist_opts, index=dist_opts.index(def_dist), key=f"dist_{cfg_tag}_{lang}_{i}", label_visibility="collapsed")
+        cv_p = c4.number_input(f"v_{i}", 0, 100, def_cv, 5, key=f"cv_{cfg_tag}_{i}", label_visibility="collapsed")
+        init_wip = c5.number_input(f"w_{i}", 0.0, 10000.0, def_wip, 1.0, key=f"wip_{cfg_tag}_{i}", label_visibility="collapsed")
         is_pow = (dist == tx["dist_pow"])
         stages_data.append({"index": i, "name": name, "capacity": cap, "is_pow": is_pow, "cv": cv_p / 100.0, "init_wip": init_wip})
+
+# Формируем JSON-файл текущих настроек пользователя и помещаем кнопку скачивания в боковую панель
+export_payload = {
+    "one_piece": is_one_piece, "demand": demand, "buffer": buffer_target,
+    "margin": throughput_per_unit, "opex": fixed_opex, "hold": holding_cost_rate, "rope": rope_cost_per_hour,
+    "stages": [[s["name"], s["capacity"], "pow" if s["is_pow"] else "norm", int(round(s["cv"] * 100)), s["init_wip"]] for s in stages_data]
+}
+save_slot.download_button(
+    label=tx["btn_save_cfg"],
+    data=json.dumps(export_payload, ensure_ascii=False, indent=2),
+    file_name=f"toc_model_{datetime.now().strftime('%Y%m%d_%H%M')}.json",
+    mime="application/json",
+    use_container_width=True
+)
 
 bottleneck = min(stages_data, key=lambda x: x["capacity"])
 bn_idx, bn_name, bn_cap = bottleneck["index"], bottleneck["name"], bottleneck["capacity"]
@@ -399,6 +446,7 @@ with tab2:
         fig_buf.add_hline(y=buffer_target, line_dash="dash", line_color="#EF4444", annotation_text=tx["g3_tgt"].format(buf=f"{buffer_target:.0f}"))
         fig_buf.update_layout(title=tx["g3_title"], template="plotly_white", hovermode="x unified", height=360, margin=dict(l=15, r=15, t=45, b=15), legend=dict(orientation="h", y=1.02))
         st.plotly_chart(fig_buf, use_container_width=True)
+
 with tab3:
     mean_bn = df_toc["Out"].mean()
     mr = df_toc["Out"].diff().abs().mean()
@@ -419,8 +467,6 @@ with tab4:
     with ca2:
         st.markdown(tx["ab_h2"])
         st.markdown(tx["ab_t2"])
-
-# --- ВЕРДИКТ DMN ---
 st.subheader(tx["dmn_hdr"])
 avg_shipments = df_toc["Ship"].mean()
 avg_holding_cost = df_toc["Hold"].mean()
@@ -429,60 +475,61 @@ real_breakeven_units = total_hourly_burn / throughput_per_unit
 lost_throughput_rub = lost_u_toc * throughput_per_unit
 init_before_bn = sum(s["init_wip"] for s in stages_data[:bn_idx + 1])
 
+dmn_notes = []
 if p_toc < 0:
     max_safe_opex = max(0.0, (avg_shipments * throughput_per_unit - avg_holding_cost - rope_cost_per_hour) * 0.9)
     rec_cap = max(bn_cap * 1.15, real_breakeven_units * 1.1)
-    st.error(tx["dmn_loss"].format(
-        h=hours, p=fmt_money(p_toc), burn=fmt_money(total_hourly_burn),
-        be=f"{real_breakeven_units:.1f}", act=f"{avg_shipments:.1f}",
-        bn=bn_name, rcap=f"{rec_cap:.1f}", ropex=fmt_money(max_safe_opex)
-    ))
+    v1 = tx["dmn_loss"].format(h=hours, p=fmt_money(p_toc), burn=fmt_money(total_hourly_burn), be=f"{real_breakeven_units:.1f}", act=f"{avg_shipments:.1f}", bn=bn_name, rcap=f"{rec_cap:.1f}", ropex=fmt_money(max_safe_opex))
+    st.error(v1)
+    dmn_notes.append(v1.replace("**", ""))
 else:
-    st.success(tx["dmn_win"].format(
-        h=hours, p=fmt_money(p_toc), diff=fmt_money(diff_p),
-        hsav=fmt_money(hold_loss_chaos - hold_loss_toc)
-    ))
+    v1 = tx["dmn_win"].format(h=hours, p=fmt_money(p_toc), diff=fmt_money(diff_p), hsav=fmt_money(hold_loss_chaos - hold_loss_toc))
+    st.success(v1)
+    dmn_notes.append(v1.replace("**", ""))
 
 if bn_idx > 0 and lost_throughput_rub > (rope_cost_per_hour * hours * 0.5) and lost_u_toc > (bn_cap * hours * 0.08):
     added_buffer_cost = (bn_cap * 0.5) * holding_cost_rate * hours
     if lost_throughput_rub > added_buffer_cost:
-        st.warning(tx["dmn_buf"].format(
-            bn=bn_name, lu=f"{lost_u_toc:.1f}", lrub=fmt_money(lost_throughput_rub),
-            nbuf=f"{buffer_target + bn_cap * 0.5:.0f}", bcost=fmt_money(added_buffer_cost),
-            bnet=fmt_money(lost_throughput_rub - added_buffer_cost)
-        ))
+        v2 = tx["dmn_buf"].format(bn=bn_name, lu=f"{lost_u_toc:.1f}", lrub=fmt_money(lost_throughput_rub), nbuf=f"{buffer_target + bn_cap * 0.5:.0f}", bcost=fmt_money(added_buffer_cost), bnet=fmt_money(lost_throughput_rub - added_buffer_cost))
+        st.warning(v2)
+        dmn_notes.append(v2.replace("**", ""))
 
 if init_before_bn > buffer_target:
-    st.info(tx["dmn_wip"].format(
-        iwip=f"{init_before_bn:.0f}", buf=f"{buffer_target:.0f}",
-        hloss=fmt_money(hold_loss_toc), ltc=fmt_hm(lt_chaos), ltt=fmt_hm(lt_toc)
-    ))
-# --- ПРАВОВАЯ ИНФОРМАЦИЯ И ОТКАЗ ОТ ОТВЕТСТВЕННОСТИ (DISCLAIMER) ---
-DISCLAIMER = {
-    "РУС": (
-        "⚖️ Правовая информация и ограничение ответственности (Disclaimer)",
-        "1. **Информационно-аналитический характер.** Все расчёты, графики и управленческие рекомендации (включая матрицу DMN), формируемые данным симулятором, носят исключительно справочный, образовательный и моделирующий характер. Они не являются индивидуальной финансовой, инвестиционной, бухгалтерской или юридической консультацией, а также публичной офертой.\n"
-        "2. **Отказ от ответственности за решения пользователя.** Симулятор представляет собой математическую аппроксимацию бизнес-процессов на основе введённых пользователем допущений. Автор и правообладатель сервиса не несут ответственности за любые прямые или косвенные убытки, упущенную выгоду, кассовые разрывы или иные негативные последствия, возникшие в результате управленческих решений, принятых на основе результатов моделирования. Окончательную ответственность за бизнес-решения несёт исключительно пользователь.\n"
-        "3. **Предоставление сервиса «как есть» (As Is).** Программное обеспечение предоставляется на условиях «как есть» без каких-либо прямых или подразумеваемых гарантий бесперебойной работы, отсутствия технических сбоев или полного соответствия модели индивидуальной специфике конкретного предприятия.\n"
-        "4. **Конфиденциальность вводимых данных.** Вводимые вами производственные и финансовые показатели используются исключительно для расчёта в рамках вашей текущей сессии в браузере, не сохраняются в базах данных сервиса и не передаются третьим лицам."
-    ),
-    "EN": (
-        "⚖️ Legal Information & Disclaimer",
-        "1. **Informational & Analytical Nature.** All calculations, charts, and management recommendations (including the DMN matrix) generated by this simulator are for informational, educational, and modeling purposes only. They do not constitute personalized financial, investment, accounting, or legal advice, nor do they represent a public offer.\n"
-        "2. **Limitation of Liability for User Decisions.** This simulator provides a mathematical approximation of business processes based on user-entered assumptions. The author and copyright holder shall not be liable for any direct or indirect damages, lost profits, cash gaps, or other adverse consequences arising from management decisions made based on the simulation results. The user assumes sole responsibility for all business decisions.\n"
-        "3. **Provided «As Is».** The software is provided on an «as is» basis without any express or implied warranties of uninterrupted operation, absence of technical errors, or full alignment with the specific operational nuances of any particular enterprise.\n"
-        "4. **Data Privacy.** Any operational and financial figures entered by the user are processed strictly within the current browser session, are not stored in the service's databases, and are never shared with third parties."
-    ),
-    "中文": (
-        "⚖️ 法律声明与免责条款 (Disclaimer)",
-        "1. **信息与分析性质。** 本仿真器生成的所有计算结果、图表及管理建议（包括 DMN 决策矩阵）仅供参考、教学及流程模拟之用，不构成任何形式的专业财务、投资、会计或法律建议，亦不构成商业要约。\n"
-        "2. **用户决策责任限制。** 本工具基于用户输入的假设条件对业务流程进行数学近似模拟。对于用户依据仿真结果所作出的任何管理决策而导致的直接或间接损失、利润损失、资金链断裂或其他不利后果，作者及版权方概不承担任何法律责任，所有商业决策责任均由用户自行承担。\n"
-        "3. **按「现状」提供服务 (As Is)。** 本软件按「现状」提供，不附带任何明示或暗示的担保，包括但不限于系统不间断运行、无技术故障或完全契合特定企业具体运营细节的保证。\n"
-        "4. **输入数据保密性。** 用户输入的所有运营与财务数据仅在当前浏览器会话中用于实时计算，不会被保存至服务器数据库，亦不会向任何第三方披露。"
-    )
-}
+    v3 = tx["dmn_wip"].format(iwip=f"{init_before_bn:.0f}", buf=f"{buffer_target:.0f}", hloss=fmt_money(hold_loss_toc), ltc=fmt_hm(lt_chaos), ltt=fmt_hm(lt_toc))
+    st.info(v3)
+    dmn_notes.append(v3.replace("**", ""))
 
+# --- ГЕНЕРАЦИЯ УПРАВЛЕНЧЕСКОГО ОТЧЕТА (HTML / ПЕЧАТЬ В PDF) ---
+rows_html = "".join([
+    f"<tr><td>{s['name']}</td><td>{s['capacity']}</td><td>{int(round(s['cv']*100))}%</td><td>{'Power Law' if s['is_pow'] else 'SPC Normal'}</td><td>{s['init_wip']}</td></tr>"
+    for s in stages_data
+])
+notes_html = "".join([f"<p style='background:#f8fafc;padding:10px;border-left:4px solid #1e3a8a;'>{n}</p>" for n in dmn_notes])
+report_html = f"""<!DOCTYPE html><html><head><meta charset='utf-8'><title>TOC & SPC Report</title>
+<style>body{{font-family:Arial,sans-serif;color:#1e293b;max-width:850px;margin:20px auto;line-height:1.5}}
+table{{width:100%;border-collapse:collapse;margin:15px 0}}th,td{{border:1px solid #cbd5e1;padding:8px;text-align:left}}
+th{{background:#0f172a;color:#fff}}.kpi{{display:flex;gap:15px;margin:15px 0}}.card{{flex:1;border:1px solid #cbd5e1;padding:12px;border-radius:8px}}</style></head>
+<body><h1>{tx['title']}</h1><p><b>Date:</b> {datetime.now().strftime('%Y-%m-%d %H:%M')} | <b>Horizon:</b> {hours} h | <b>Drum:</b> {bn_name} ({bn_cap})</p>
+<div class='kpi'><div class='card'><b>{tx['k1']}</b><br><span style='font-size:20px'>{fmt_money(p_toc)}</span></div>
+<div class='card'><b>{tx['k2']}</b><br><span style='font-size:20px'>{fmt_money(hold_loss_toc)}</span></div>
+<div class='card'><b>{tx['k3']}</b><br><span style='font-size:20px'>{fmt_hm(pure_cycle_time)}</span></div>
+<div class='card'><b>{tx['k4']}</b><br><span style='font-size:20px'>{fmt_hm(lt_toc)}</span></div></div>
+<h3>{tx['arch']}</h3><table><tr><th>{tx['col_name']}</th><th>{tx['col_cap']}</th><th>{tx['col_cv']}</th><th>{tx['col_dist']}</th><th>{tx['col_wip']}</th></tr>{rows_html}</table>
+<h3>{tx['dmn_hdr']}</h3>{notes_html}<hr><small>Generated by TOC & SPC Stress-Test Simulator. Informational purposes only (As Is).</small></body></html>"""
+
+st.download_button(
+    label=tx["btn_rep"],
+    data=report_html,
+    file_name=f"TOC_SPC_Report_{datetime.now().strftime('%Y%m%d_%H%M')}.html",
+    mime="text/html"
+)
+
+DISCLAIMER = {
+    "РУС": ("⚖️ Правовая информация и ограничение ответственности (Disclaimer)", "Расчеты носят исключительно справочный и моделирующий характер. Автор не несет ответственности за управленческие решения, принятые на основе симуляции. Сервис предоставляется «как есть» (As Is). Вводимые данные не сохраняются на сервере."),
+    "EN": ("⚖️ Legal Information & Disclaimer", "Calculations are for informational and modeling purposes only. The author is not liable for business decisions made based on this simulation. Provided «As Is». User data is not stored on the server."),
+    "中文": ("⚖️ 法律声明与免责条款 (Disclaimer)", "所有计算结果仅供参考与模拟之用。作者不对基于仿真结果作出的商业决策承担任何法律责任。本服务按「现状」提供，不保存用户数据。")
+}
 st.markdown("---")
-disc_title, disc_body = DISCLAIMER[lang]
-with st.expander(disc_title, expanded=False):
-    st.markdown(disc_body)
+d_title, d_body = DISCLAIMER[lang]
+with st.expander(d_title, expanded=False):
+    st.markdown(d_body)

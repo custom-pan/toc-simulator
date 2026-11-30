@@ -3,16 +3,169 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
-st.set_page_config(page_title="TOC & SPC Stress-Test | Операционная аналитика", page_icon="📈", layout="wide")
+st.set_page_config(page_title="TOC & SPC Stress-Test", page_icon="📈", layout="wide")
+
+st.sidebar.markdown("### 🌐 Language / Язык / 语言")
+lang = st.sidebar.radio("lang_select", ["РУС", "EN", "中文"], horizontal=True, label_visibility="collapsed")
+
+T = {}
+T["РУС"] = {
+    "title": "📈 Операционный стресс-тест бизнес-процесса",
+    "subtitle": "Теория ограничений (DBR) • Учет прохода (Throughput Accounting) • Карты Шухарта-Уилера (SPC)",
+    "panel": "🎛️ Панель управления",
+    "preset_lbl": "🏢 Отраслевой шаблон бизнеса",
+    "sec1": "1. Поток, Партии и Буфер TOC",
+    "mode_lbl": "Режим передачи между этапами:",
+    "mode_batch": "Часовыми партиями (DT = 1 ч.)",
+    "mode_op": "Поштучный поток (Динамический DT)",
+    "num_st": "Количество этапов",
+    "demand": "Входящий спрос (заказов/час)",
+    "buffer": "Защитный буфер перед Барабаном (ед.)",
+    "sec2": "2. Экономика (Throughput Accounting)",
+    "margin": "Проход / маржа с 1 заказа (₽)",
+    "opex": "Постоянные расходы OPEX (₽/час)",
+    "hold": "Стоимость заморозки 1 ед. в WIP (₽/час)",
+    "rope": "Затраты на Канат TOC (₽/час)",
+    "sec3": "3. Горизонт и PRO-доступ",
+    "key_lbl": "Ключ доступа (PRO-режим)",
+    "key_ok": "PRO-режим активен (до 1000 ч.)",
+    "key_demo": "Демо-версия: 40 ч. (1 неделя). Для 1000 ч. введите ключ.",
+    "horizon": "Горизонт прогноза (часов)",
+    "arch": "⚙️ Архитектура процесса: мощности, вариабельность и начальное НЗП (WIP)",
+    "col_name": "Название этапа", "col_cap": "Мощность (ед./ч)", "col_dist": "Модель вариабельности",
+    "col_cv": "Разброс (CV %)", "col_wip": "Нач. НЗП (ед.)",
+    "dist_norm": "Нормальный шум (SPC)", "dist_pow": "Степенной закон (Черные лебеди)",
+    "stage_def": "Этап", "h_unit": "ч", "m_unit": "мин", "cur": "₽", "u_hr": "ед./ч", "u": "ед.",
+    "bn_banner": "🎯 **Барабан TOC:** **{bn}** ({cap} ед./ч) • **Режим:** **{mode}** • **Начальное НЗП:** **{wip} ед.** • **Чистый Cycle Time:** **{ct}**",
+    "m_batch_lbl": "Часовые партии (DT = 1 ч.)",
+    "m_op_lbl": "Поштучный поток (DT = {dt} мин, {steps} шаг./ч)",
+    "k1": "Прибыль С Канатом (TOC)", "k1_d": "{val} к хаосу",
+    "k2": "Потери на заморозке WIP", "k2_d": "{val} экономии",
+    "k3": "Чистый Cycle Time", "k4": "Lead Time С Канатом (TOC)", "k4_d": "{val} быстрее",
+    "tab1": "💰 Финансовый результат (Net Profit)", "tab2": "⏱️ Cycle Time vs Lead Time и Буфер",
+    "tab3": "📉 Карта Уилера (SPC)", "tab4": "ℹ️ О модели и границы применимости",
+    "g1_title": "Накопленная чистая прибыль (Net Profit)", "g1_toc": "С Канатом и Буфером (TOC)", "g1_ch": "Без Каната (Хаос)",
+    "g2_title": "Сравнение Lead Time и Cycle Time (часы)", "g2_ch": "Lead Time БЕЗ Каната", "g2_toc": "Lead Time С Канатом (TOC)", "g2_ct": "Чистый Cycle Time ({ct})",
+    "g3_title": "Очереди WIP и Защитный буфер (ед.)", "g3_wch": "Общая очередь WIP (Без Каната)", "g3_wtoc": "Общая очередь WIP (С Канатом)", "g3_buf": "Буфер перед Барабаном (TOC)", "g3_tgt": "Цель буфера ({buf} ед.)",
+    "g4_title": "Контрольная карта Шухарта-Уилера: {bn}", "g4_out": "Выход Барабана",
+    "dmn_hdr": "🧠 Управленческий вердикт (DMN-матрица)",
+    "dmn_loss": "🚨 **Убыточная экономика потока (DMN-Правило №1):** Убыток за {h} ч. составил **{p}**. Для покрытия расходов ({burn}/ч) нужен Проход не ниже **{be} ед./ч** (факт: **{act} ед./ч**). Расширьте «{bn}» до **{rcap} ед./ч** или снизьте OPEX до **{ropex}/ч**.",
+    "dmn_win": "✅ **Прибыльная модель (DMN-Правило №1):** Чистая прибыль за {h} ч. составила **{p}** (на **{diff}** выше, чем без Каната TOC за счет экономии на заморозке НЗП **{hsav}**).",
+    "dmn_buf": "💰 **Точка роста Прохода (DMN-Правило №2):** Из-за нехватки буфера перед «{bn}» потеряно **{lu} ед.** Прохода (**{lrub}**). Увеличение буфера до **{nbuf} ед.** обойдется в **{bcost}** на хранение, но принесет до **{bnet}** чистой прибыли.",
+    "dmn_wip": "🧹 **Разморозка капитала (DMN-Правило №3):** Избыточное начальное НЗП (**{iwip} ед.** при буфере **{buf} ед.**) съело **{hloss}** на хранении. Канат TOC расчистил завал и сократил Lead Time с **{ltc}** до **{ltt}**.",
+    "ab_h1": "### ✅ Где модель дает максимальный эффект",
+    "ab_t1": "- **Потоковые производства:** поиск заторов, расчет буферов, снижение заморозки капитала.\n- **B2B-продажи и услуги:** почему ускорение продаж без расширения исполнения не растит прибыль.\n- **Автосервисы (СТО):** баланс загрузки постов и ожидания запчастей.\n- **Маркетплейсы:** защита от срывов отгрузок и затоваривания.\n- **ИТ и ИИ-агенты:** обоснование WIP-лимитов (DBR) для сокращения Lead Time.",
+    "ab_h2": "### ⚠️ Объективные ограничения модели",
+    "ab_t2": "1. **Линейный поток:** прямой конвейер без параллельных сборок и петель возврата.\n2. **Одно главное ограничение:** фиксируется один Барабан с минимальной мощностью.\n3. **Повторяющиеся потоки:** не для разовых мегапроектов (где нужен CCPM).\n4. **Однородность заказов:** усредненный проход; разные линейки тестируются отдельно.\n5. **Стационарность спроса:** средний спрос постоянен внутри прогона."
+}
+T["EN"] = {
+    "title": "📈 Business Process Operational Stress-Test",
+    "subtitle": "Theory of Constraints (DBR) • Throughput Accounting • Wheeler Control Charts (SPC)",
+    "panel": "🎛️ Control Panel",
+    "preset_lbl": "🏢 Industry Business Template",
+    "sec1": "1. Flow, Batches & TOC Buffer",
+    "mode_lbl": "Transfer mode between stages:",
+    "mode_batch": "Hourly batches (DT = 1 h)",
+    "mode_op": "One-Piece Flow (Dynamic DT)",
+    "num_st": "Number of stages",
+    "demand": "Incoming demand (orders/hr)",
+    "buffer": "Protective buffer before Drum (units)",
+    "sec2": "2. Economics (Throughput Accounting)",
+    "margin": "Throughput / margin per order ($)",
+    "opex": "Fixed Operating Expenses OPEX ($/hr)",
+    "hold": "WIP holding cost per unit ($/hr)",
+    "rope": "TOC Rope management cost ($/hr)",
+    "sec3": "3. Horizon & PRO Access",
+    "key_lbl": "Access Key (PRO mode)",
+    "key_ok": "PRO mode active (up to 1000 hrs)",
+    "key_demo": "Demo mode: 40 hrs (1 week). Enter key for 1000 hrs.",
+    "horizon": "Simulation horizon (hours)",
+    "arch": "⚙️ Process Architecture: Capacities, Variability & Initial WIP",
+    "col_name": "Stage Name", "col_cap": "Capacity (u/hr)", "col_dist": "Variability Model",
+    "col_cv": "Spread (CV %)", "col_wip": "Init. WIP (units)",
+    "dist_norm": "Normal Noise (SPC)", "dist_pow": "Power Law (Black Swans)",
+    "stage_def": "Stage", "h_unit": "h", "m_unit": "min", "cur": "$", "u_hr": "u/hr", "u": "units",
+    "bn_banner": "🎯 **TOC Drum:** **{bn}** ({cap} u/hr) • **Mode:** **{mode}** • **Initial WIP:** **{wip} units** • **Pure Cycle Time:** **{ct}**",
+    "m_batch_lbl": "Hourly batches (DT = 1 h)",
+    "m_op_lbl": "One-Piece Flow (DT = {dt} min, {steps} steps/hr)",
+    "k1": "Net Profit WITH Rope (TOC)", "k1_d": "{val} vs chaos",
+    "k2": "WIP Holding Losses", "k2_d": "{val} saved",
+    "k3": "Pure Cycle Time", "k4": "Lead Time WITH Rope (TOC)", "k4_d": "{val} faster",
+    "tab1": "💰 Financial Result (Net Profit)", "tab2": "⏱️ Cycle Time vs Lead Time & Buffer",
+    "tab3": "📉 Wheeler Chart (SPC)", "tab4": "ℹ️ About Model & Limitations",
+    "g1_title": "Cumulative Net Profit", "g1_toc": "With Rope & Buffer (TOC)", "g1_ch": "Without Rope (Chaos)",
+    "g2_title": "Lead Time vs Cycle Time Comparison (hours)", "g2_ch": "Lead Time WITHOUT Rope", "g2_toc": "Lead Time WITH Rope (TOC)", "g2_ct": "Pure Cycle Time ({ct})",
+    "g3_title": "WIP Queues & Protective Buffer (units)", "g3_wch": "Total WIP (Without Rope)", "g3_wtoc": "Total WIP (With Rope)", "g3_buf": "Buffer before Drum (TOC)", "g3_tgt": "Buffer Target ({buf} units)",
+    "g4_title": "Shewhart-Wheeler Control Chart: {bn}", "g4_out": "Drum Output",
+    "dmn_hdr": "🧠 Management Verdict (DMN Matrix)",
+    "dmn_loss": "🚨 **Unprofitable Flow (DMN Rule #1):** Net loss over {h} hrs is **{p}**. To cover total costs ({burn}/hr), Throughput must be at least **{be} u/hr** (actual: **{act} u/hr**). Expand «{bn}» to **{rcap} u/hr** or cut OPEX to **{ropex}/hr**.",
+    "dmn_win": "✅ **Profitable Model (DMN Rule #1):** Net profit over {h} hrs is **{p}** (**{diff}** higher than without TOC Rope, saving **{hsav}** in WIP holding costs).",
+    "dmn_buf": "💰 **Throughput Growth Point (DMN Rule #2):** Buffer starvation before «{bn}» lost **{lu} units** of Throughput (**{lrub}**). Increasing buffer to **{nbuf} units** costs **{bcost}** in holding, yielding up to **{bnet}** net gain.",
+    "dmn_wip": "🧹 **Working Capital Release (DMN Rule #3):** Excess initial WIP (**{iwip} units** vs **{buf} units** buffer) cost **{hloss}** in holding. TOC Rope cleared the backlog and cut Lead Time from **{ltc}** to **{ltt}**.",
+    "ab_h1": "### ✅ Best-Fit Business Scenarios",
+    "ab_t1": "- **Job-shop Manufacturing:** bottleneck detection, buffer sizing, reducing frozen capital.\n- **B2B Sales & Services:** why accelerating lead-gen without expanding delivery fails to grow profit.\n- **Auto Repair Shops:** balancing bay utilization against spare-part delays.\n- **E-commerce & Fulfillment:** preventing shipping bottlenecks and overstocking.\n- **IT & AI Agents:** justifying WIP limits (DBR) to slash Lead Time.",
+    "ab_h2": "### ⚠️ Objective Model Limitations",
+    "ab_t2": "1. **Linear Sequence:** sequential flow without parallel branches or rework loops.\n2. **Single Primary Constraint:** locks onto one minimum-capacity Drum.\n3. **Repetitive Flows Only:** not intended for one-off mega-projects (CCPM).\n4. **Order Homogeneity:** uses average throughput; distinct lines run separately.\n5. **Stationary Demand:** average demand stays constant per run."
+}
+
+T["中文"] = {
+    "title": "📈 业务流程运营压力测试系统",
+    "subtitle": "约束理论 (DBR) • 有效产出会计 (Throughput Accounting) • 休哈特-惠勒控制图 (SPC)",
+    "panel": "🎛️ 控制面板",
+    "preset_lbl": "🏢 行业业务模板",
+    "sec1": "1. 流量、批量与 TOC 缓冲",
+    "mode_lbl": "工序间传递模式：",
+    "mode_batch": "按小时批量传递 (DT = 1 小时)",
+    "mode_op": "单件流模式 (动态 DT)",
+    "num_st": "流程阶段数量",
+    "demand": "外部需求速率 (单/小时)",
+    "buffer": "瓶颈前保护缓冲 (件)",
+    "sec2": "2. 财务参数 (有效产出会计)",
+    "margin": "单笔订单有效产出/毛利 (¥)",
+    "opex": "固定运营费用 OPEX (¥/小时)",
+    "hold": "在制品 WIP 积压成本 (¥/件·小时)",
+    "rope": "TOC 绳子机制管理成本 (¥/小时)",
+    "sec3": "3. 仿真周期与专业版权限",
+    "key_lbl": "访问密钥 (PRO 专业版)",
+    "key_ok": "专业版已激活 (最长 1000 小时)",
+    "key_demo": "演示版：40 小时 (1周)。输入密钥解锁 1000 小时。",
+    "horizon": "仿真预测周期 (小时)",
+    "arch": "⚙️ 流程架构：产能、波动率与期初在制品 (WIP)",
+    "col_name": "阶段名称", "col_cap": "产能 (件/小时)", "col_dist": "波动分布模型",
+    "col_cv": "波动率 (CV %)", "col_wip": "期初 WIP (件)",
+    "dist_norm": "正态噪声 (SPC)", "dist_pow": "幂律分布 (黑天鹅事件)",
+    "stage_def": "阶段", "h_unit": "小时", "m_unit": "分钟", "cur": "¥", "u_hr": "件/小时", "u": "件",
+    "bn_banner": "🎯 **TOC 鼓点 (瓶颈)：** **{bn}** ({cap} 件/小时) • **模式：** **{mode}** • **期初 WIP：** **{wip} 件** • **纯加工周期 (Cycle Time)：** **{ct}**",
+    "m_batch_lbl": "按小时批量传递 (DT = 1 小时)",
+    "m_op_lbl": "单件流模式 (DT = {dt} 分钟, {steps} 步/小时)",
+    "k1": "采用绳子机制净利润 (TOC)", "k1_d": "较无序状态 {val}",
+    "k2": "在制品 WIP 积压损失", "k2_d": "节省 {val}",
+    "k3": "纯加工时间 (Cycle Time)", "k4": "采用绳子机制交付周期 (Lead Time)", "k4_d": "提速 {val}",
+    "tab1": "💰 财务绩效 (净利润)", "tab2": "⏱️ 加工时间 vs 交付周期与缓冲",
+    "tab3": "📉 惠勒控制图 (SPC)", "tab4": "ℹ️ 模型说明与适用边界",
+    "g1_title": "累计净利润趋势 (Net Profit)", "g1_toc": "采用鼓-缓冲-绳 (TOC)", "g1_ch": "无绳子控制 (无序状态)",
+    "g2_title": "交付周期 (Lead Time) 与纯加工时间对比 (小时)", "g2_ch": "无绳子控制 Lead Time", "g2_toc": "采用绳子控制 Lead Time (TOC)", "g2_ct": "纯加工时间 ({ct})",
+    "g3_title": "在制品队列 (WIP) 与保护缓冲 (件)", "g3_wch": "总在制品 WIP (无绳子)", "g3_wtoc": "总在制品 WIP (有绳子)", "g3_buf": "瓶颈前保护缓冲 (TOC)", "g3_tgt": "目标缓冲 ({buf} 件)",
+    "g4_title": "休哈特-惠勒控制图：{bn}", "g4_out": "瓶颈实际产出",
+    "dmn_hdr": "🧠 管理决策建议 (DMN 规则矩阵)",
+    "dmn_loss": "🚨 **流程亏损预警 (DMN 规则 #1)：** {h} 小时内净亏损 **{p}**。为覆盖总成本 ({burn}/小时)，有效产出需达到 **{be} 件/小时** (实际：**{act} 件/小时**)。建议将「{bn}」扩产至 **{rcap} 件/小时**，或将 OPEX 降至 **{ropex}/小时**。",
+    "dmn_win": "✅ **盈利模型 (DMN 规则 #1)：** {h} 小时内净利润为 **{p}** (较无 TOC 绳子控制高出 **{diff}**，其中减少在制品积压损失 **{hsav}**)。",
+    "dmn_buf": "💰 **有效产出增长点 (DMN 规则 #2)：** 因「{bn}」前缓冲不足导致停工损失 **{lu} 件**有效产出 (**{lrub}**)。将缓冲增至 **{nbuf} 件**仅增加 **{bcost}** 持有成本，却可带来高达 **{bnet}** 的净收益。",
+    "dmn_wip": "🧹 **营运资金释放 (DMN 规则 #3)：** 期初过高的在制品 (**{iwip} 件** vs 目标缓冲 **{buf} 件**) 造成了 **{hloss}** 积压损失。TOC 绳子机制暂停了过量投料并清理积压，将交付周期从 **{ltc}** 缩短至 **{ltt}**。",
+    "ab_h1": "### ✅ 最适用的业务场景",
+    "ab_t1": "- **离散制造与加工车间：** 识别瓶颈、测算保护缓冲、减少营运资金积压。\n- **B2B 销售与复杂服务：** 证明在交付瓶颈未扩大前盲目增加前端获客无法提升净利润。\n- **汽车维修服务中心：** 平衡工位利用率与零配件延迟（黑天鹅事件）。\n- **跨境电商与履约中心：** 防止发货拥堵与库存积压。\n- **IT 研发与 AI 智能体部署：** 论证在制品限制 (WIP Limit / DBR) 对缩短交付周期的价值。",
+    "ab_h2": "### ⚠️ 模型的客观局限性",
+    "ab_t2": "1. **线性串联流程：** 模拟顺序流程，暂不包含复杂并行装配与返工闭环。\n2. **单一核心瓶颈：** 算法锁定产能最低的单一鼓点资源。\n3. **仅限重复性流式业务：** 不适用于一次性大型工程项目 (CCPM)。\n4. **订单同质化假设：** 采用平均单件有效产出与节拍。\n5. **需求平稳假设：** 单次仿真内平均需求保持恒定。"
+}
+tx = T[lang]
 
 def fmt_hm(hours_val: float) -> str:
     sign = "-" if hours_val < 0 else ""
     total_mins = int(round(abs(hours_val) * 60))
-    h = total_mins // 60
-    m = total_mins % 60
+    h, m = total_mins // 60, total_mins % 60
     if h == 0:
-        return f"{sign}{m} мин"
-    return f"{sign}{h} ч {m:02d} мин"
+        return f"{sign}{m} {tx['m_unit']}"
+    return f"{sign}{h} {tx['h_unit']} {m:02d} {tx['m_unit']}"
 
 st.markdown("""
 <style>
@@ -32,132 +185,127 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-st.markdown("""
+st.markdown(f"""
 <div class="hero-banner">
-    <h1>📈 Операционный стресс-тест бизнес-процесса</h1>
-    <p>Теория ограничений (DBR) • Учет прохода (Throughput Accounting) • Карты Шухарта-Уилера (SPC)</p>
+    <h1>{tx['title']}</h1>
+    <p>{tx['subtitle']}</p>
 </div>
 """, unsafe_allow_html=True)
 
 PRESETS = {
-    "1. Мелкосерийное производство (Цеха)": {
+    "1. Производство / Job-Shop / 离散制造": {
         "demand": 9.0, "buffer": 20.0, "margin": 3500.0, "opex": 15000.0, "hold": 80.0, "rope": 300.0,
         "stages": [
-            ("Замеры и раскрой", 10.0, "Нормальный шум (SPC)", 20, 6.0),
-            ("Подготовка деталей", 10.0, "Нормальный шум (SPC)", 25, 6.0),
-            ("Сборка и покраска", 7.0, "Нормальный шум (SPC)", 25, 18.0),
-            ("Контроль ОТК", 10.0, "Нормальный шум (SPC)", 15, 4.0),
-            ("Доставка и монтаж", 9.0, "Нормальный шум (SPC)", 25, 4.0),
+            ({"РУС": "Замеры и раскрой", "EN": "Cutting & Prep", "中文": "测量与下料"}, 10.0, "norm", 20, 6.0),
+            ({"РУС": "Подготовка деталей", "EN": "Machining", "中文": "零件加工"}, 10.0, "norm", 25, 6.0),
+            ({"РУС": "Сборка и покраска", "EN": "Assembly & Paint", "中文": "组装与喷涂"}, 7.0, "norm", 25, 18.0),
+            ({"РУС": "Контроль ОТК", "EN": "Quality Control", "中文": "质量检验"}, 10.0, "norm", 15, 4.0),
+            ({"РУС": "Доставка и монтаж", "EN": "Delivery & Install", "中文": "交付与安装"}, 9.0, "norm", 25, 4.0),
         ]
     },
-    "2. B2B-продажи и сложные услуги": {
+    "2. B2B-продажи / B2B Sales / B2B销售": {
         "demand": 10.0, "buffer": 22.0, "margin": 5000.0, "opex": 20000.0, "hold": 100.0, "rope": 400.0,
         "stages": [
-            ("Квалификация лида", 12.0, "Нормальный шум (SPC)", 25, 8.0),
-            ("Подготовка КП и сметы", 10.0, "Нормальный шум (SPC)", 30, 8.0),
-            ("Согласование договора", 7.0, "Нормальный шум (SPC)", 35, 16.0),
-            ("Выставление счета", 12.0, "Нормальный шум (SPC)", 15, 4.0),
-            ("Закрытие акта", 12.0, "Нормальный шум (SPC)", 15, 4.0),
+            ({"РУС": "Квалификация лида", "EN": "Lead Qualification", "中文": "线索筛选"}, 12.0, "norm", 25, 8.0),
+            ({"РУС": "Подготовка КП", "EN": "Proposal Prep", "中文": "方案报价"}, 10.0, "norm", 30, 8.0),
+            ({"РУС": "Согласование договора", "EN": "Contract Approval", "中文": "合同审批"}, 7.0, "norm", 35, 16.0),
+            ({"РУС": "Выставление счета", "EN": "Invoicing", "中文": "开具发票"}, 12.0, "norm", 15, 4.0),
+            ({"РУС": "Закрытие акта", "EN": "Closing & Sign-off", "中文": "验收结算"}, 12.0, "norm", 15, 4.0),
         ]
     },
-    "3. Автосервис (СТО) и ремонт": {
+    "3. Автосервис / Auto Repair / 汽车维修": {
         "demand": 5.0, "buffer": 12.0, "margin": 4000.0, "opex": 10000.0, "hold": 90.0, "rope": 250.0,
         "stages": [
-            ("Приемка и диагностика", 6.0, "Нормальный шум (SPC)", 20, 4.0),
-            ("Подбор и заказ запчастей", 6.0, "Степенной закон (Черные лебеди)", 35, 5.0),
-            ("Пост моториста / подъемник", 4.0, "Нормальный шум (SPC)", 25, 12.0),
-            ("Тест-драйв и проверка", 6.0, "Нормальный шум (SPC)", 15, 3.0),
-            ("Выдача авто и оплата", 7.0, "Нормальный шум (SPC)", 15, 3.0),
+            ({"РУС": "Приемка и диагностика", "EN": "Intake & Diagnostics", "中文": "接车与诊断"}, 6.0, "norm", 20, 4.0),
+            ({"РУС": "Подбор запчастей", "EN": "Parts Sourcing", "中文": "配件采购"}, 6.0, "pow", 35, 5.0),
+            ({"РУС": "Пост моториста", "EN": "Main Repair Bay", "中文": "核心维修工位"}, 4.0, "norm", 25, 12.0),
+            ({"РУС": "Тест-драйв", "EN": "Road Test", "中文": "路试检验"}, 6.0, "norm", 15, 3.0),
+            ({"РУС": "Выдача авто", "EN": "Handover & Billing", "中文": "交车结算"}, 7.0, "norm", 15, 3.0),
         ]
     },
-    "4. Селлер маркетплейсов и фулфилмент": {
+    "4. Маркетплейсы / E-Commerce / 跨境电商": {
         "demand": 12.0, "buffer": 28.0, "margin": 800.0, "opex": 5000.0, "hold": 25.0, "rope": 150.0,
         "stages": [
-            ("Приемка и проверка", 15.0, "Нормальный шум (SPC)", 15, 10.0),
-            ("Упаковка и стикеровка", 14.0, "Нормальный шум (SPC)", 20, 10.0),
-            ("Отгрузка на склад МП", 9.0, "Степенной закон (Черные лебеди)", 30, 22.0),
-            ("Доставка до ПВЗ", 12.0, "Нормальный шум (SPC)", 20, 8.0),
-            ("Выкуп и выплата", 12.0, "Нормальный шум (SPC)", 20, 8.0),
+            ({"РУС": "Приемка товара", "EN": "Goods Receiving", "中文": "入库清点"}, 15.0, "norm", 15, 10.0),
+            ({"РУС": "Упаковка и стикеровка", "EN": "Packing & Labeling", "中文": "打包贴标"}, 14.0, "norm", 20, 10.0),
+            ({"РУС": "Отгрузка на склад МП", "EN": "Hub Dispatch", "中文": "干线发运"}, 9.0, "pow", 30, 22.0),
+            ({"РУС": "Доставка до ПВЗ", "EN": "Last-Mile Delivery", "中文": "末端配送"}, 12.0, "norm", 20, 8.0),
+            ({"РУС": "Выкуп и выплата", "EN": "Payout Settlement", "中文": "签收结算"}, 12.0, "norm", 20, 8.0),
         ]
     },
-    "5. ИТ-разработка и внедрение (вкл. ИИ)": {
+    "5. ИТ и ИИ-агенты / IT & AI / 研发与AI": {
         "demand": 6.0, "buffer": 12.0, "margin": 6000.0, "opex": 14000.0, "hold": 120.0, "rope": 350.0,
         "stages": [
-            ("Сбор требований", 8.0, "Нормальный шум (SPC)", 20, 6.0),
-            ("Проектирование и код", 7.0, "Нормальный шум (SPC)", 30, 6.0),
-            ("Ревью и QA-тест", 4.0, "Степенной закон (Черные лебеди)", 30, 14.0),
-            ("Выкатка в прод", 8.0, "Нормальный шум (SPC)", 15, 3.0),
-            ("Мониторинг SLA", 9.0, "Нормальный шум (SPC)", 15, 3.0),
+            ({"РУС": "Сбор требований", "EN": "Requirements", "中文": "需求分析"}, 8.0, "norm", 20, 6.0),
+            ({"РУС": "Разработка и код", "EN": "Development", "中文": "代码开发"}, 7.0, "norm", 30, 6.0),
+            ({"РУС": "Ревью и QA-тест", "EN": "Code Review & QA", "中文": "代码审查与测试"}, 4.0, "pow", 30, 14.0),
+            ({"РУС": "Выкатка в прод", "EN": "Production Deploy", "中文": "生产环境部署"}, 8.0, "norm", 15, 3.0),
+            ({"РУС": "Мониторинг SLA", "EN": "SLA Monitoring", "中文": "SLA 运维监控"}, 9.0, "norm", 15, 3.0),
         ]
     }
 }
 
-st.sidebar.markdown("### 🎛️ Панель управления")
-selected_preset = st.sidebar.selectbox("🏢 Отраслевой шаблон бизнеса", list(PRESETS.keys()))
+st.sidebar.markdown(f"### {tx['panel']}")
+selected_preset = st.sidebar.selectbox(tx["preset_lbl"], list(PRESETS.keys()))
 p_data = PRESETS[selected_preset]
 
-with st.sidebar.expander("1. Поток, Партии и Буфер TOC", expanded=True):
-    transfer_mode = st.radio(
-        "Режим передачи между этапами:",
-        ["Часовыми партиями (DT = 1 ч.)", "Поштучный поток (Динамический DT)"],
-        index=0,
-        help="При поштучном потоке шаг интегрирования DT вычисляется автоматически как 1 / max(Мощность этапов), чтобы каждая единица передавалась дальше сразу после обработки."
-    )
-    is_one_piece = (transfer_mode == "Поштучный поток (Динамический DT)")
-    num_stages = st.slider("Количество этапов", 2, 12, len(p_data["stages"]), key=f"ns_{selected_preset}")
-    demand = st.number_input("Входящий спрос (заказов/час)", 1.0, 1000.0, p_data["demand"], 1.0, key=f"dem_{selected_preset}")
-    buffer_target = st.number_input("Защитный буфер перед Барабаном (ед.)", 0.0, 500.0, p_data["buffer"], 2.0, key=f"buf_{selected_preset}")
+with st.sidebar.expander(tx["sec1"], expanded=True):
+    transfer_mode = st.radio(tx["mode_lbl"], [tx["mode_batch"], tx["mode_op"]], index=0)
+    is_one_piece = (transfer_mode == tx["mode_op"])
+    num_stages = st.slider(tx["num_st"], 2, 12, len(p_data["stages"]), key=f"ns_{selected_preset}")
+    demand = st.number_input(tx["demand"], 1.0, 1000.0, p_data["demand"], 1.0, key=f"dem_{selected_preset}")
+    buffer_target = st.number_input(tx["buffer"], 0.0, 500.0, p_data["buffer"], 2.0, key=f"buf_{selected_preset}")
 
-with st.sidebar.expander("2. Экономика (Throughput Accounting)", expanded=True):
-    throughput_per_unit = st.number_input("Проход / маржа с 1 заказа (₽)", 10.0, 1000000.0, p_data["margin"], 100.0, key=f"mar_{selected_preset}")
-    fixed_opex = st.number_input("Постоянные расходы OPEX (₽/час)", 0.0, 1000000.0, p_data["opex"], 500.0, key=f"opx_{selected_preset}")
-    holding_cost_rate = st.number_input("Стоимость заморозки 1 ед. в WIP (₽/час)", 0.0, 50000.0, p_data["hold"], 10.0, key=f"hld_{selected_preset}")
-    rope_cost_per_hour = st.number_input("Затраты на Канат TOC (₽/час)", 0.0, 50000.0, p_data["rope"], 50.0, key=f"rop_{selected_preset}")
+with st.sidebar.expander(tx["sec2"], expanded=True):
+    throughput_per_unit = st.number_input(tx["margin"], 10.0, 1000000.0, p_data["margin"], 100.0, key=f"mar_{selected_preset}")
+    fixed_opex = st.number_input(tx["opex"], 0.0, 1000000.0, p_data["opex"], 500.0, key=f"opx_{selected_preset}")
+    holding_cost_rate = st.number_input(tx["hold"], 0.0, 50000.0, p_data["hold"], 10.0, key=f"hld_{selected_preset}")
+    rope_cost_per_hour = st.number_input(tx["rope"], 0.0, 50000.0, p_data["rope"], 50.0, key=f"rop_{selected_preset}")
 
-with st.sidebar.expander("3. Горизонт и PRO-доступ", expanded=True):
-    access_key = st.text_input("Ключ доступа (PRO-режим)", type="password")
+with st.sidebar.expander(tx["sec3"], expanded=True):
+    access_key = st.text_input(tx["key_lbl"], type="password")
     if access_key == "START2026":
-        st.success("PRO-режим активен (до 1000 ч.)")
-        hours = st.slider("Горизонт прогноза (часов)", 40, 1000, 400, 20)
+        st.success(tx["key_ok"])
+        hours = st.slider(tx["horizon"], 40, 1000, 400, 20)
     else:
-        st.caption("Демо-версия: 40 ч. (1 неделя). Для 1000 ч. введите ключ.")
+        st.caption(tx["key_demo"])
         hours = 40
-with st.expander("⚙️ Архитектура процесса: мощности, вариабельность и начальное НЗП (WIP)", expanded=True):
+with st.expander(tx["arch"], expanded=True):
     stages_data = []
     h1, h2, h3, h4, h5 = st.columns([2.2, 1.2, 2.0, 1.0, 1.3])
-    h1.markdown("**Название этапа**")
-    h2.markdown("**Мощность (ед./ч)**")
-    h3.markdown("**Модель вариабельности**")
-    h4.markdown("**Разброс (CV %)**")
-    h5.markdown("**Нач. НЗП перед этапом (ед.)**")
-    dist_opts = ["Нормальный шум (SPC)", "Степенной закон (Черные лебеди)"]
+    h1.markdown(f"**{tx['col_name']}**")
+    h2.markdown(f"**{tx['col_cap']}**")
+    h3.markdown(f"**{tx['col_dist']}**")
+    h4.markdown(f"**{tx['col_cv']}**")
+    h5.markdown(f"**{tx['col_wip']}**")
+    dist_opts = [tx["dist_norm"], tx["dist_pow"]]
     for i in range(num_stages):
         c1, c2, c3, c4, c5 = st.columns([2.2, 1.2, 2.0, 1.0, 1.3])
         if i < len(p_data["stages"]):
-            def_name, def_cap, def_dist, def_cv, def_wip = p_data["stages"][i]
+            names_dict, def_cap, d_code, def_cv, def_wip = p_data["stages"][i]
+            def_name = names_dict[lang]
+            def_dist = tx["dist_norm"] if d_code == "norm" else tx["dist_pow"]
         else:
-            def_name, def_cap, def_dist, def_cv, def_wip = f"Этап {i+1}", 10.0, "Нормальный шум (SPC)", 20, 5.0
-        name = c1.text_input(f"n_{i}", value=def_name, key=f"name_{selected_preset}_{i}", label_visibility="collapsed")
+            def_name, def_cap, def_dist, def_cv, def_wip = f"{tx['stage_def']} {i+1}", 10.0, tx["dist_norm"], 20, 5.0
+        name = c1.text_input(f"n_{i}", value=def_name, key=f"name_{selected_preset}_{lang}_{i}", label_visibility="collapsed")
         cap = c2.number_input(f"c_{i}", 0.5, 1000.0, def_cap, 0.5, key=f"cap_{selected_preset}_{i}", label_visibility="collapsed")
-        dist = c3.selectbox(f"d_{i}", dist_opts, index=dist_opts.index(def_dist), key=f"dist_{selected_preset}_{i}", label_visibility="collapsed")
+        dist = c3.selectbox(f"d_{i}", dist_opts, index=dist_opts.index(def_dist), key=f"dist_{selected_preset}_{lang}_{i}", label_visibility="collapsed")
         cv_p = c4.number_input(f"v_{i}", 0, 100, def_cv, 5, key=f"cv_{selected_preset}_{i}", label_visibility="collapsed")
         init_wip = c5.number_input(f"w_{i}", 0.0, 10000.0, def_wip, 1.0, key=f"wip_{selected_preset}_{i}", label_visibility="collapsed")
-        stages_data.append({"index": i, "name": name, "capacity": cap, "dist_type": dist, "cv": cv_p / 100.0, "init_wip": init_wip})
+        is_pow = (dist == tx["dist_pow"])
+        stages_data.append({"index": i, "name": name, "capacity": cap, "is_pow": is_pow, "cv": cv_p / 100.0, "init_wip": init_wip})
 
 bottleneck = min(stages_data, key=lambda x: x["capacity"])
 bn_idx, bn_name, bn_cap = bottleneck["index"], bottleneck["name"], bottleneck["capacity"]
 max_stage_cap = max(s["capacity"] for s in stages_data)
 
-# Динамическое вычисление числа шагов в часе на основе самой высокой мощности этапа (1 ед. за шаг DT)
 dyn_sub_steps = min(200, max(1, int(np.ceil(max_stage_cap)))) if is_one_piece else 1
 dyn_dt = 1.0 / dyn_sub_steps
-
 pure_cycle_time = sum(1.0 / s["capacity"] for s in stages_data)
 total_init_wip = sum(s["init_wip"] for s in stages_data)
-mode_label = f"Поштучный поток (DT = {dyn_dt * 60:.1f} мин, {dyn_sub_steps} шаг./ч)" if is_one_piece else "Часовые партии (DT = 1 ч.)"
+mode_label = tx["m_op_lbl"].format(dt=f"{dyn_dt * 60:.1f}", steps=dyn_sub_steps) if is_one_piece else tx["m_batch_lbl"]
 
-st.info(f"🎯 **Барабан TOC:** **{bn_name}** ({bn_cap} ед./ч) • **Режим:** **{mode_label}** • **Начальное НЗП:** **{total_init_wip:.0f} ед.** • **Чистый Cycle Time:** **{fmt_hm(pure_cycle_time)}**")
-
+st.info(tx["bn_banner"].format(bn=bn_name, cap=bn_cap, mode=mode_label, wip=f"{total_init_wip:.0f}", ct=fmt_hm(pure_cycle_time)))
 def run_simulation(use_dbr: bool, total_hours: int, sub_steps: int):
     dt = 1.0 / sub_steps
     n = len(stages_data)
@@ -166,143 +314,116 @@ def run_simulation(use_dbr: bool, total_hours: int, sub_steps: int):
     fg, net_profit, total_holding_loss, lost_bn_units = 0.0, 0.0, 0.0, 0.0
     history = []
     prev_bn_rate = bn_cap
-    
     for hr in range(total_hours):
         hourly_raw_caps = np.zeros(n)
         for i in range(n):
-            cap, cv, dtype, rng = stages_data[i]["capacity"], stages_data[i]["cv"], stages_data[i]["dist_type"], rngs[i]
-            if dtype == "Нормальный шум (SPC)":
+            cap, cv, is_pow, rng = stages_data[i]["capacity"], stages_data[i]["cv"], stages_data[i]["is_pow"], rngs[i]
+            if not is_pow:
                 hourly_raw_caps[i] = max(0.0, rng.normal(cap, cap * cv))
             else:
                 hourly_raw_caps[i] = (cap / (rng.pareto(1.5) + 2.0)) if rng.random() < (cv * 0.25) else max(0.0, rng.normal(cap, cap * cv * 0.5))
-        
-        hr_bn_out = 0.0
-        hr_shipments = 0.0
-        hr_holding = 0.0
-        
+        hr_bn_out, hr_shipments, hr_holding = 0.0, 0.0, 0.0
         for _ in range(sub_steps):
             cur_buf = float(np.sum(wips[:bn_idx + 1]))
             rope_rate = (prev_bn_rate + max(0.0, buffer_target - cur_buf)) if use_dbr else float('inf')
             arrivals_rate = min(demand, rope_rate) if use_dbr else demand
-            
             flows_rate = np.zeros(n)
             for i in range(n):
                 flows_rate[i] = min(hourly_raw_caps[i], wips[i] / dt)
-                
             if bn_idx > 0 and flows_rate[bn_idx] < hourly_raw_caps[bn_idx]:
                 lost_bn_units += (hourly_raw_caps[bn_idx] - flows_rate[bn_idx]) * dt
-                
             wips = np.maximum(0.0, wips + (arrivals_rate - flows_rate) * dt)
             for i in range(1, n):
                 wips[i] = max(0.0, wips[i] + (flows_rate[i - 1] - flows_rate[i]) * dt)
-                
             fg = max(0.0, fg + flows_rate[-1] * dt)
             ship_rate = min(demand, fg / dt)
             fg = max(0.0, fg - ship_rate * dt)
-            
             tot_wip = float(np.sum(wips))
             holding_cost = tot_wip * holding_cost_rate
             total_holding_loss += holding_cost * dt
             rope_cost = rope_cost_per_hour if use_dbr else 0.0
             net_profit += (ship_rate * throughput_per_unit - fixed_opex - holding_cost - rope_cost) * dt
-            
             prev_bn_rate = flows_rate[bn_idx]
             hr_bn_out += flows_rate[bn_idx] * dt
             hr_shipments += ship_rate * dt
             hr_holding += holding_cost * dt
-            
         tot_wip_end = float(np.sum(wips))
         buf_bn_end = float(np.sum(wips[:bn_idx + 1]))
         lead_time = pure_cycle_time + (tot_wip_end / max(0.5, bn_cap))
-        
         history.append({
-            "Час": hr + 1, "WIP": tot_wip_end, "Буфер": buf_bn_end, "Выход": hr_bn_out,
-            "Отгрузки": hr_shipments, "HoldingCost": hr_holding, "Прибыль": net_profit, "LeadTime": lead_time
+            "t": hr + 1, "WIP": tot_wip_end, "Buf": buf_bn_end, "Out": hr_bn_out,
+            "Ship": hr_shipments, "Hold": hr_holding, "Profit": net_profit, "LT": lead_time
         })
     return pd.DataFrame(history), total_holding_loss, lost_bn_units
 df_chaos, hold_loss_chaos, lost_u_chaos = run_simulation(False, hours, dyn_sub_steps)
 df_toc, hold_loss_toc, lost_u_toc = run_simulation(True, hours, dyn_sub_steps)
 
-p_chaos, p_toc = df_chaos["Прибыль"].iloc[-1], df_toc["Прибыль"].iloc[-1]
+p_chaos, p_toc = df_chaos["Profit"].iloc[-1], df_toc["Profit"].iloc[-1]
 diff_p = p_toc - p_chaos
-lt_chaos, lt_toc = df_chaos["LeadTime"].iloc[-1], df_toc["LeadTime"].iloc[-1]
+lt_chaos, lt_toc = df_chaos["LT"].iloc[-1], df_toc["LT"].iloc[-1]
 diff_lt = lt_toc - lt_chaos
+cur_sym = tx["cur"]
+
+def fmt_money(val: float) -> str:
+    return f"{val:,.0f} {cur_sym}".replace(",", " ")
 
 k1, k2, k3, k4 = st.columns(4)
-k1.metric("Прибыль С Канатом (TOC)", f"{p_toc:,.0f} ₽".replace(",", " "), delta=f"{diff_p:,.0f} ₽ к хаосу".replace(",", " "))
-k2.metric("Потери на заморозке WIP", f"{hold_loss_toc:,.0f} ₽".replace(",", " "), delta=f"{hold_loss_toc - hold_loss_chaos:,.0f} ₽ экономии".replace(",", " "), delta_color="inverse", help="Прямые денежные потери на хранение и заморозку оборотного капитала в НЗП.")
-k3.metric("Чистый Cycle Time", fmt_hm(pure_cycle_time), help="Минимальное время обработки заказа без единой минуты ожидания в очередях.")
-k4.metric("Lead Time С Канатом (TOC)", fmt_hm(lt_toc), delta=f"{fmt_hm(diff_lt)} быстрее", delta_color="inverse", help="Полное время выполнения заказа от запуска до отгрузки клиенту.")
+k1.metric(tx["k1"], fmt_money(p_toc), delta=tx["k1_d"].format(val=fmt_money(diff_p)))
+k2.metric(tx["k2"], fmt_money(hold_loss_toc), delta=tx["k2_d"].format(val=fmt_money(hold_loss_toc - hold_loss_chaos)), delta_color="inverse")
+k3.metric(tx["k3"], fmt_hm(pure_cycle_time))
+k4.metric(tx["k4"], fmt_hm(lt_toc), delta=tx["k4_d"].format(val=fmt_hm(diff_lt)), delta_color="inverse")
 
-tab1, tab2, tab3, tab4 = st.tabs([
-    "💰 Финансовый результат (Net Profit)",
-    "⏱️ Cycle Time vs Lead Time и Буфер",
-    "📉 Карта Уилера (SPC)",
-    "ℹ️ О модели и границы применимости"
-])
+tab1, tab2, tab3, tab4 = st.tabs([tx["tab1"], tx["tab2"], tx["tab3"], tx["tab4"]])
 
 with tab1:
     fig1 = go.Figure()
-    fig1.add_trace(go.Scatter(x=df_toc["Час"], y=df_toc["Прибыль"], name="С Канатом и Буфером (TOC)", line=dict(color="#10B981", width=3), fill="tozeroy", fillcolor="rgba(16, 185, 129, 0.08)"))
-    fig1.add_trace(go.Scatter(x=df_chaos["Час"], y=df_chaos["Прибыль"], name="Без Каната (Хаос)", line=dict(color="#EF4444", width=2.5, dash="dash")))
-    fig1.update_layout(title="Накопленная чистая прибыль (Net Profit, ₽)", template="plotly_white", hovermode="x unified", height=360, margin=dict(l=15, r=15, t=45, b=15))
+    fig1.add_trace(go.Scatter(x=df_toc["t"], y=df_toc["Profit"], name=tx["g1_toc"], line=dict(color="#10B981", width=3), fill="tozeroy", fillcolor="rgba(16, 185, 129, 0.08)"))
+    fig1.add_trace(go.Scatter(x=df_chaos["t"], y=df_chaos["Profit"], name=tx["g1_ch"], line=dict(color="#EF4444", width=2.5, dash="dash")))
+    fig1.update_layout(title=f"{tx['g1_title']} ({cur_sym})", template="plotly_white", hovermode="x unified", height=360, margin=dict(l=15, r=15, t=45, b=15))
     st.plotly_chart(fig1, use_container_width=True)
 
 with tab2:
     c_left, c_right = st.columns(2)
     with c_left:
         fig_lt = go.Figure()
-        fig_lt.add_trace(go.Scatter(x=df_chaos["Час"], y=df_chaos["LeadTime"], name="Lead Time БЕЗ Каната (Хаос)", line=dict(color="#EF4444", width=2.5, dash="dash")))
-        fig_lt.add_trace(go.Scatter(x=df_toc["Час"], y=df_toc["LeadTime"], name="Lead Time С Канатом (TOC)", line=dict(color="#2563EB", width=3), fill="tozeroy", fillcolor="rgba(37, 99, 235, 0.08)"))
-        fig_lt.add_hline(y=pure_cycle_time, line_dash="solid", line_color="#10B981", annotation_text=f"Чистый Cycle Time ({fmt_hm(pure_cycle_time)})")
-        fig_lt.update_layout(title="Сравнение Lead Time и Cycle Time (часы)", template="plotly_white", hovermode="x unified", height=360, margin=dict(l=15, r=15, t=45, b=15), legend=dict(orientation="h", y=1.02))
+        fig_lt.add_trace(go.Scatter(x=df_chaos["t"], y=df_chaos["LT"], name=tx["g2_ch"], line=dict(color="#EF4444", width=2.5, dash="dash")))
+        fig_lt.add_trace(go.Scatter(x=df_toc["t"], y=df_toc["LT"], name=tx["g2_toc"], line=dict(color="#2563EB", width=3), fill="tozeroy", fillcolor="rgba(37, 99, 235, 0.08)"))
+        fig_lt.add_hline(y=pure_cycle_time, line_dash="solid", line_color="#10B981", annotation_text=tx["g2_ct"].format(ct=fmt_hm(pure_cycle_time)))
+        fig_lt.update_layout(title=tx["g2_title"], template="plotly_white", hovermode="x unified", height=360, margin=dict(l=15, r=15, t=45, b=15), legend=dict(orientation="h", y=1.02))
         st.plotly_chart(fig_lt, use_container_width=True)
     with c_right:
         fig_buf = go.Figure()
-        fig_buf.add_trace(go.Scatter(x=df_chaos["Час"], y=df_chaos["WIP"], name="Общая очередь WIP (Без Каната)", line=dict(color="#F59E0B", width=2.5)))
-        fig_buf.add_trace(go.Scatter(x=df_toc["Час"], y=df_toc["WIP"], name="Общая очередь WIP (С Канатом)", line=dict(color="#2563EB", width=2.5, dash="dot")))
-        fig_buf.add_trace(go.Scatter(x=df_toc["Час"], y=df_toc["Буфер"], name="Буфер перед Барабаном (TOC)", line=dict(color="#0D9488", width=3), fill="tozeroy", fillcolor="rgba(13, 148, 136, 0.1)"))
-        fig_buf.add_hline(y=buffer_target, line_dash="dash", line_color="#EF4444", annotation_text=f"Цель буфера ({buffer_target:.0f} ед.)")
-        fig_buf.update_layout(title="Очереди WIP и Защитный буфер (ед.)", template="plotly_white", hovermode="x unified", height=360, margin=dict(l=15, r=15, t=45, b=15), legend=dict(orientation="h", y=1.02))
+        fig_buf.add_trace(go.Scatter(x=df_chaos["t"], y=df_chaos["WIP"], name=tx["g3_wch"], line=dict(color="#F59E0B", width=2.5)))
+        fig_buf.add_trace(go.Scatter(x=df_toc["t"], y=df_toc["WIP"], name=tx["g3_wtoc"], line=dict(color="#2563EB", width=2.5, dash="dot")))
+        fig_buf.add_trace(go.Scatter(x=df_toc["t"], y=df_toc["Buf"], name=tx["g3_buf"], line=dict(color="#0D9488", width=3), fill="tozeroy", fillcolor="rgba(13, 148, 136, 0.1)"))
+        fig_buf.add_hline(y=buffer_target, line_dash="dash", line_color="#EF4444", annotation_text=tx["g3_tgt"].format(buf=f"{buffer_target:.0f}"))
+        fig_buf.update_layout(title=tx["g3_title"], template="plotly_white", hovermode="x unified", height=360, margin=dict(l=15, r=15, t=45, b=15), legend=dict(orientation="h", y=1.02))
         st.plotly_chart(fig_buf, use_container_width=True)
-
 with tab3:
-    mean_bn = df_toc["Выход"].mean()
-    mr = df_toc["Выход"].diff().abs().mean()
+    mean_bn = df_toc["Out"].mean()
+    mr = df_toc["Out"].diff().abs().mean()
     ucl, lcl = mean_bn + 2.66 * mr, max(0.0, mean_bn - 2.66 * mr)
     fig3 = go.Figure()
-    fig3.add_trace(go.Scatter(x=df_toc["Час"], y=df_toc["Выход"], name="Выход Барабана", line=dict(color="#1E3A8A", width=2)))
+    fig3.add_trace(go.Scatter(x=df_toc["t"], y=df_toc["Out"], name=tx["g4_out"], line=dict(color="#1E3A8A", width=2)))
     fig3.add_hline(y=ucl, line_dash="dot", line_color="#EF4444", annotation_text="UCL")
     fig3.add_hline(y=mean_bn, line_dash="solid", line_color="#10B981", annotation_text="CL")
     fig3.add_hline(y=lcl, line_dash="dot", line_color="#EF4444", annotation_text="LCL")
-    fig3.update_layout(title=f"Контрольная карта Шухарта-Уилера: {bn_name}", template="plotly_white", hovermode="x unified", height=360, margin=dict(l=15, r=15, t=45, b=15))
+    fig3.update_layout(title=tx["g4_title"].format(bn=bn_name), template="plotly_white", hovermode="x unified", height=360, margin=dict(l=15, r=15, t=45, b=15))
     st.plotly_chart(fig3, use_container_width=True)
 
 with tab4:
-    col_about1, col_about2 = st.columns(2)
-    with col_about1:
-        st.markdown("### ✅ Где модель дает максимальный эффект")
-        st.markdown(
-            "- **Потоковые производства и цеха:** мебель, металлообработка, упаковка, швейные цеха (поиск заторов, расчет буферов, снижение заморозки оборотного капитала).\n"
-            "- **B2B-продажи и сложные услуги:** проектные бюро, агентства, интеграторы (доказательство того, почему ускорение лидогенерации без расширения этапа согласования/исполнения не увеличивает прибыль).\n"
-            "- **Автосервисы (СТО) и ремонт:** баланс между загрузкой подъемников, ожиданием запчастей («черными лебедями») и сроком выдачи авто.\n"
-            "- **Селлеры маркетплейсов и фулфилмент:** защита от срывов отгрузок и затоваривания складов.\n"
-            "- **ИТ-разработка и внедрение ИИ-агентов:** обоснование WIP-лимитов (метод Канбан / DBR) для сокращения Lead Time."
-        )
-    with col_about2:
-        st.markdown("### ⚠️ Объективные ограничения модели")
-        st.markdown(
-            "1. **Линейная последовательность этапов:** моделируется прямой поток (Этап 1 → Этап N) без сложных параллельных сборок и петель возврата брака.\n"
-            "2. **Одно главное ограничение (Барабан):** алгоритм фиксирует одно узкое место с минимальной мощностью. При двух равных по мощности нестабильных этапах в реальности возникает «блуждающее» ограничение.\n"
-            "3. **Только повторяющиеся потоки:** модель не предназначена для уникальных разовых мегапроектов (строительство моста, НИОКР), где применяется метод критической цепи (CCPM).\n"
-            "4. **Однородность потока заказов:** используется усредненный проход (маржа) и такт на единицу продукции; разнородные продуктовые линейки следует тестировать раздельно.\n"
-            "5. **Стационарность спроса:** внутри одного прогона средний спрос (Demand) считается постоянным, а колебания моделируются через шум SPC и степенные выбросы."
-        )
+    ca1, ca2 = st.columns(2)
+    with ca1:
+        st.markdown(tx["ab_h1"])
+        st.markdown(tx["ab_t1"])
+    with ca2:
+        st.markdown(tx["ab_h2"])
+        st.markdown(tx["ab_t2"])
 
-# --- ВЕРДИКТ DMN (СТРОГО С ПОЗИЦИИ МАКСИМИЗАЦИИ ЧИСТОЙ ПРИБЫЛИ И ПРОХОДА) ---
-st.subheader("🧠 Управленческий вердикт (DMN-матрица)")
-avg_shipments = df_toc["Отгрузки"].mean()
-avg_holding_cost = df_toc["HoldingCost"].mean()
+# --- ВЕРДИКТ DMN ---
+st.subheader(tx["dmn_hdr"])
+avg_shipments = df_toc["Ship"].mean()
+avg_holding_cost = df_toc["Hold"].mean()
 total_hourly_burn = fixed_opex + rope_cost_per_hour + avg_holding_cost
 real_breakeven_units = total_hourly_burn / throughput_per_unit
 lost_throughput_rub = lost_u_toc * throughput_per_unit
@@ -311,22 +432,28 @@ init_before_bn = sum(s["init_wip"] for s in stages_data[:bn_idx + 1])
 if p_toc < 0:
     max_safe_opex = max(0.0, (avg_shipments * throughput_per_unit - avg_holding_cost - rope_cost_per_hour) * 0.9)
     rec_cap = max(bn_cap * 1.15, real_breakeven_units * 1.1)
-    m1 = f"🚨 **Убыточная экономика потока (DMN-Правило №1):** Чистый убыток за {hours} ч. составил **{p_toc:,.0f} ₽**. "
-    m2 = f"Для покрытия OPEX ({fixed_opex:,.0f} ₽/ч), Каната ({rope_cost_per_hour:,.0f} ₽/ч) и заморозки НЗП ({avg_holding_cost:,.0f} ₽/ч) нужен Проход не ниже **{real_breakeven_units:.1f} ед./ч** (факт: **{avg_shipments:.1f} ед./ч**). "
-    m3 = f"Рычаг роста прибыли: расширьте узкое место «{bn_name}» до **{rec_cap:.1f} ед./ч** или снизьте OPEX до **{max_safe_opex:,.0f} ₽/ч**."
-    st.error((m1 + m2 + m3).replace(",", " "))
+    st.error(tx["dmn_loss"].format(
+        h=hours, p=fmt_money(p_toc), burn=fmt_money(total_hourly_burn),
+        be=f"{real_breakeven_units:.1f}", act=f"{avg_shipments:.1f}",
+        bn=bn_name, rcap=f"{rec_cap:.1f}", ropex=fmt_money(max_safe_opex)
+    ))
 else:
-    m_ok = f"✅ **Прибыльная модель (DMN-Правило №1):** Чистая прибыль за {hours} ч. составила **{p_toc:,.0f} ₽** (на **{diff_p:,.0f} ₽** выше, чем при управлении без Каната TOC за счет сокращения потерь на заморозке НЗП на **{hold_loss_chaos - hold_loss_toc:,.0f} ₽**)."
-    st.success(m_ok.replace(",", " "))
+    st.success(tx["dmn_win"].format(
+        h=hours, p=fmt_money(p_toc), diff=fmt_money(diff_p),
+        hsav=fmt_money(hold_loss_chaos - hold_loss_toc)
+    ))
 
 if bn_idx > 0 and lost_throughput_rub > (rope_cost_per_hour * hours * 0.5) and lost_u_toc > (bn_cap * hours * 0.08):
     added_buffer_cost = (bn_cap * 0.5) * holding_cost_rate * hours
     if lost_throughput_rub > added_buffer_cost:
-        m_b1 = f"💰 **Точка роста Прохода (DMN-Правило №2 — Недобор прибыли на Барабане):** Из-за нехватки буфера перед «{bn_name}» система потеряла **{lost_u_toc:.1f} ед.** Прохода на сумму **{lost_throughput_rub:,.0f} ₽**. "
-        m_b2 = f"Увеличение буфера до **{buffer_target + bn_cap * 0.5:.0f} ед.** обойдется в **{added_buffer_cost:,.0f} ₽** на хранение, но принесет до **{lost_throughput_rub - added_buffer_cost:,.0f} ₽** чистой дополнительной прибыли."
-        st.warning((m_b1 + m_b2).replace(",", " "))
+        st.warning(tx["dmn_buf"].format(
+            bn=bn_name, lu=f"{lost_u_toc:.1f}", lrub=fmt_money(lost_throughput_rub),
+            nbuf=f"{buffer_target + bn_cap * 0.5:.0f}", bcost=fmt_money(added_buffer_cost),
+            bnet=fmt_money(lost_throughput_rub - added_buffer_cost)
+        ))
 
 if init_before_bn > buffer_target:
-    m_w1 = f"🧹 **Разморозка оборотного капитала (DMN-Правило №3):** Избыточное начальное НЗП (**{init_before_bn:.0f} ед.** при целевом буфере **{buffer_target:.0f} ед.**) съело **{hold_loss_toc:,.0f} ₽** на хранении. "
-    m_w2 = f"Канат TOC остановил прием лишних заказов до расчистки завала, вернув деньги в оборот и сократив Lead Time с **{fmt_hm(lt_chaos)}** до **{fmt_hm(lt_toc)}**."
-    st.info((m_w1 + m_w2).replace(",", " "))
+    st.info(tx["dmn_wip"].format(
+        iwip=f"{init_before_bn:.0f}", buf=f"{buffer_target:.0f}",
+        hloss=fmt_money(hold_loss_toc), ltc=fmt_hm(lt_chaos), ltt=fmt_hm(lt_toc)
+    ))

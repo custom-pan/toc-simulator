@@ -545,12 +545,19 @@ else:
     st.success(v1)
     dmn_notes.append(v1.replace("**", ""))
 
-if bn_idx > 0 and lost_throughput_rub > (rope_cost_per_hour * hours * 0.5) and lost_u_toc > (bn_cap * hours * 0.08):
-    added_buffer_cost = (bn_cap * 0.5) * holding_cost_rate * hours
-    if lost_throughput_rub > added_buffer_cost:
-        v2 = tx["dmn_buf"].format(bn=bn_name, lu=f"{lost_u_toc:.1f}", lrub=fmt_money(lost_throughput_rub), nbuf=f"{buffer_target + bn_cap * 0.5:.0f}", bcost=fmt_money(added_buffer_cost), bnet=fmt_money(lost_throughput_rub - added_buffer_cost))
-        st.warning(v2)
-        dmn_notes.append(v2.replace("**", ""))
+# Динамический экономический порог (Учет прохода): сравниваем упущенный Проход T со стоимостью расширения буфера
+added_buf_units = max(1.0, buffer_target * 0.3)
+added_buffer_cost = added_buf_units * holding_cost_rate * hours
+
+if bn_idx > 0 and lost_throughput_rub > added_buffer_cost and lost_u_toc > 0.5:
+    v2 = tx["dmn_buf"].format(
+        bn=bn_name, lu=f"{lost_u_toc:.1f}", lrub=fmt_money(lost_throughput_rub),
+        nbuf=f"{buffer_target + added_buf_units:.0f}", bcost=fmt_money(added_buffer_cost),
+        bnet=fmt_money(lost_throughput_rub - added_buffer_cost)
+    )
+    st.warning(v2)
+    dmn_notes.append(v2.replace("**", ""))
+
 
 if init_before_bn > buffer_target:
     v3 = tx["dmn_wip"].format(iwip=f"{init_before_bn:.0f}", buf=f"{buffer_target:.0f}", hloss=fmt_money(hold_loss_toc), ltc=fmt_hm(lt_chaos), ltt=fmt_hm(lt_toc))

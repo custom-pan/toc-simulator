@@ -1,5 +1,5 @@
 import json
-from datetime import datetime
+from datetime import datetime, date
 import streamlit as st
 import numpy as np
 import pandas as pd
@@ -7,8 +7,22 @@ import plotly.graph_objects as go
 
 st.set_page_config(page_title="TOC & SPC Stress-Test", page_icon="📈", layout="wide")
 
+# --- ЕДИНЫЙ РЕЕСТР PRO-КЛЮЧЕЙ С АВТОМАТИЧЕСКИМ ОТКЛЮЧЕНИЕМ ПО ДАТЕ ---
+KEYS_EXPIRY = {
+    "TOC#DBR_947xK!26": "2030-12-31",  # Ваш личный мастер-ключ для демонстраций
+    "GENIRI2026": "2026-12-30",        # Временный ключ для Geniri (на 30 дней)
+    "ITEAM2026": "2026-12-30",         # Временный ключ для iTeam (на 30 дней)
+}
+
+def check_pro_key(raw_key: str) -> bool:
+    clean_k = raw_key.strip()
+    if clean_k not in KEYS_EXPIRY:
+        return False
+    return date.today().isoformat() <= KEYS_EXPIRY[clean_k]
+
 st.sidebar.markdown("### 🌐 Language / Язык / 语言")
 lang = st.sidebar.radio("lang_select", ["РУС", "EN", "中文"], horizontal=True, label_visibility="collapsed")
+
 
 T = {}
 T["РУС"] = {
@@ -296,12 +310,17 @@ with st.sidebar.expander(tx["sec2"], expanded=True):
 
 with st.sidebar.expander(tx["sec3"], expanded=True):
     access_key = st.text_input(tx["key_lbl"], type="password")
-    if access_key == "START2026":
-        st.success(tx["key_ok"])
+    is_pro = check_pro_key(access_key)
+    if is_pro:
+        exp_date = KEYS_EXPIRY[access_key.strip()]
+        st.success(f"{tx['key_ok']} (до {exp_date})")
         hours = st.slider(tx["horizon"], 40, 1000, 400, 20)
     else:
+        if access_key.strip():
+            st.error("❌ Ключ недействителен или срок его действия истек.")
         st.caption(tx["key_demo"])
         hours = 40
+
 with st.expander(tx["arch"], expanded=True):
     stages_data = []
     h1, h2, h3, h4, h5 = st.columns([2.2, 1.2, 2.0, 1.0, 1.3])
@@ -516,8 +535,7 @@ if init_before_bn > buffer_target:
 # Укажите ниже вашу ссылку на Boosty, Telegram или Яндекс Форму:
 PAYMENT_URL = "https://t.me"
 
-VALID_KEYS = {"START2026", "GENIRI2026", "ITEAM2026"}
-is_pro = (access_key.strip() in VALID_KEYS)
+is_pro = check_pro_key(access_key)
 
 if is_pro:
     rows_html = "".join([

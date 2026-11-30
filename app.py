@@ -96,7 +96,14 @@ st.sidebar.markdown("### 🎛️ Панель управления")
 selected_preset = st.sidebar.selectbox("🏢 Отраслевой шаблон бизнеса", list(PRESETS.keys()))
 p_data = PRESETS[selected_preset]
 
-with st.sidebar.expander("1. Поток и Буфер TOC", expanded=True):
+with st.sidebar.expander("1. Поток, Партии и Буфер TOC", expanded=True):
+    transfer_mode = st.radio(
+        "Режим передачи между этапами:",
+        ["Часовыми партиями (DT = 1 ч.)", "Поштучный поток (Динамический DT)"],
+        index=0,
+        help="При поштучном потоке шаг интегрирования DT вычисляется автоматически как 1 / max(Мощность этапов), чтобы каждая единица передавалась дальше сразу после обработки."
+    )
+    is_one_piece = (transfer_mode == "Поштучный поток (Динамический DT)")
     num_stages = st.slider("Количество этапов", 2, 12, len(p_data["stages"]), key=f"ns_{selected_preset}")
     demand = st.number_input("Входящий спрос (заказов/час)", 1.0, 1000.0, p_data["demand"], 1.0, key=f"dem_{selected_preset}")
     buffer_target = st.number_input("Защитный буфер перед Барабаном (ед.)", 0.0, 500.0, p_data["buffer"], 2.0, key=f"buf_{selected_preset}")
@@ -139,57 +146,82 @@ with st.expander("⚙️ Архитектура процесса: мощност
 
 bottleneck = min(stages_data, key=lambda x: x["capacity"])
 bn_idx, bn_name, bn_cap = bottleneck["index"], bottleneck["name"], bottleneck["capacity"]
+max_stage_cap = max(s["capacity"] for s in stages_data)
+
+# Динамическое вычисление числа шагов в часе на основе самой высокой мощности этапа (1 ед. за шаг DT)
+dyn_sub_steps = min(200, max(1, int(np.ceil(max_stage_cap)))) if is_one_piece else 1
+dyn_dt = 1.0 / dyn_sub_steps
+
 pure_cycle_time = sum(1.0 / s["capacity"] for s in stages_data)
 total_init_wip = sum(s["init_wip"] for s in stages_data)
+mode_label = f"Поштучный поток (DT = {dyn_dt * 60:.1f} мин, {dyn_sub_steps} шаг./ч)" if is_one_piece else "Часовые партии (DT = 1 ч.)"
 
-st.info(f"🎯 **Барабан TOC:** **{bn_name}** ({bn_cap} ед./ч) • **Начальное НЗП в системе:** **{total_init_wip:.0f} ед.** • **Чистый Cycle Time:** **{fmt_hm(pure_cycle_time)}**")
+st.info(f"🎯 **Барабан TOC:** **{bn_name}** ({bn_cap} ед./ч) • **Режим:** **{mode_label}** • **Начальное НЗП:** **{total_init_wip:.0f} ед.** • **Чистый Cycle Time:** **{fmt_hm(pure_cycle_time)}**")
 
-def run_simulation(use_dbr: bool, total_hours: int, dt: float = 1.0):
-    steps = int(total_hours / dt)
+def run_simulation(use_dbr: bool, total_hours: int, sub_steps: int):
+    dt = 1.0 / sub_steps
     n = len(stages_data)
     rngs = [np.random.default_rng(111 * (i + 1)) for i in range(n)]
     wips = np.array([s["init_wip"] for s in stages_data], dtype=float)
     fg, net_profit, total_holding_loss, lost_bn_units = 0.0, 0.0, 0.0, 0.0
     history = []
-    prev_bn_flow = bn_cap
-    for step in range(steps):
-        t = (step + 1) * dt
-        cur_buf = float(np.sum(wips[:bn_idx + 1]))
-        rope_limit = (prev_bn_flow + max(0.0, buffer_target - cur_buf)) / dt if use_dbr else float('inf')
-        arrivals = min(demand, rope_limit) if use_dbr else demand
-        flows = np.zeros(n)
-        raw_caps = np.zeros(n)
+    prev_bn_rate = bn_cap
+    
+    for hr in range(total_hours):
+        hourly_raw_caps = np.zeros(n)
         for i in range(n):
             cap, cv, dtype, rng = stages_data[i]["capacity"], stages_data[i]["cv"], stages_data[i]["dist_type"], rngs[i]
             if dtype == "Нормальный шум (SPC)":
-                raw = max(0.0, rng.normal(cap, cap * cv))
+                hourly_raw_caps[i] = max(0.0, rng.normal(cap, cap * cv))
             else:
-                raw = (cap / (rng.pareto(1.5) + 2.0)) if rng.random() < (cv * 0.25) else max(0.0, rng.normal(cap, cap * cv * 0.5))
-            raw_caps[i] = raw
-            flows[i] = min(raw, wips[i] / dt)
-        if bn_idx > 0 and flows[bn_idx] < raw_caps[bn_idx]:
-            lost_bn_units += (raw_caps[bn_idx] - flows[bn_idx]) * dt
-        wips = np.maximum(0.0, wips + (arrivals - flows) * dt)
-        for i in range(1, n):
-            wips[i] = max(0.0, wips[i] + (flows[i - 1] - flows[i]) * dt)
-        fg = max(0.0, fg + flows[-1] * dt)
-        shipments = min(demand, fg / dt)
-        fg = max(0.0, fg - shipments * dt)
-        tot_wip = float(np.sum(wips))
-        buf_bn = float(np.sum(wips[:bn_idx + 1]))
-        lead_time = pure_cycle_time + (tot_wip / max(0.5, bn_cap))
-        holding_cost = tot_wip * holding_cost_rate
-        total_holding_loss += holding_cost * dt
-        rope_cost = rope_cost_per_hour if use_dbr else 0.0
-        net_profit += (shipments * throughput_per_unit - fixed_opex - holding_cost - rope_cost) * dt
-        prev_bn_flow = flows[bn_idx]
+                hourly_raw_caps[i] = (cap / (rng.pareto(1.5) + 2.0)) if rng.random() < (cv * 0.25) else max(0.0, rng.normal(cap, cap * cv * 0.5))
+        
+        hr_bn_out = 0.0
+        hr_shipments = 0.0
+        hr_holding = 0.0
+        
+        for _ in range(sub_steps):
+            cur_buf = float(np.sum(wips[:bn_idx + 1]))
+            rope_rate = (prev_bn_rate + max(0.0, buffer_target - cur_buf)) if use_dbr else float('inf')
+            arrivals_rate = min(demand, rope_rate) if use_dbr else demand
+            
+            flows_rate = np.zeros(n)
+            for i in range(n):
+                flows_rate[i] = min(hourly_raw_caps[i], wips[i] / dt)
+                
+            if bn_idx > 0 and flows_rate[bn_idx] < hourly_raw_caps[bn_idx]:
+                lost_bn_units += (hourly_raw_caps[bn_idx] - flows_rate[bn_idx]) * dt
+                
+            wips = np.maximum(0.0, wips + (arrivals_rate - flows_rate) * dt)
+            for i in range(1, n):
+                wips[i] = max(0.0, wips[i] + (flows_rate[i - 1] - flows_rate[i]) * dt)
+                
+            fg = max(0.0, fg + flows_rate[-1] * dt)
+            ship_rate = min(demand, fg / dt)
+            fg = max(0.0, fg - ship_rate * dt)
+            
+            tot_wip = float(np.sum(wips))
+            holding_cost = tot_wip * holding_cost_rate
+            total_holding_loss += holding_cost * dt
+            rope_cost = rope_cost_per_hour if use_dbr else 0.0
+            net_profit += (ship_rate * throughput_per_unit - fixed_opex - holding_cost - rope_cost) * dt
+            
+            prev_bn_rate = flows_rate[bn_idx]
+            hr_bn_out += flows_rate[bn_idx] * dt
+            hr_shipments += ship_rate * dt
+            hr_holding += holding_cost * dt
+            
+        tot_wip_end = float(np.sum(wips))
+        buf_bn_end = float(np.sum(wips[:bn_idx + 1]))
+        lead_time = pure_cycle_time + (tot_wip_end / max(0.5, bn_cap))
+        
         history.append({
-            "Час": t, "WIP": tot_wip, "Буфер": buf_bn, "Выход": flows[bn_idx],
-            "Отгрузки": shipments, "HoldingCost": holding_cost, "Прибыль": net_profit, "LeadTime": lead_time
+            "Час": hr + 1, "WIP": tot_wip_end, "Буфер": buf_bn_end, "Выход": hr_bn_out,
+            "Отгрузки": hr_shipments, "HoldingCost": hr_holding, "Прибыль": net_profit, "LeadTime": lead_time
         })
     return pd.DataFrame(history), total_holding_loss, lost_bn_units
-df_chaos, hold_loss_chaos, lost_u_chaos = run_simulation(False, hours)
-df_toc, hold_loss_toc, lost_u_toc = run_simulation(True, hours)
+df_chaos, hold_loss_chaos, lost_u_chaos = run_simulation(False, hours, dyn_sub_steps)
+df_toc, hold_loss_toc, lost_u_toc = run_simulation(True, hours, dyn_sub_steps)
 
 p_chaos, p_toc = df_chaos["Прибыль"].iloc[-1], df_toc["Прибыль"].iloc[-1]
 diff_p = p_toc - p_chaos

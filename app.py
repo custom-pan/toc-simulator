@@ -100,17 +100,23 @@ def run_simulation(use_dbr: bool, total_hours: int, dt: float = 1.0):
             flows[i] = min(raw, wips[i] / dt)
         if (wips[bn_idx] / dt) < bn_cap * 0.9:
             starv += 1
-        shipments = min(demand, fg / dt)
         wips[0] = max(0.0, wips[0] + (arrivals - flows[0]) * dt)
         for i in range(1, n):
             wips[i] = max(0.0, wips[i] + (flows[i - 1] - flows[i]) * dt)
-        fg = max(0.0, fg + (flows[-1] - shipments) * dt)
+        fg = max(0.0, fg + flows[-1] * dt)
+        shipments = min(demand, fg / dt)
+        fg = max(0.0, fg - shipments * dt)
         tot_wip = float(np.sum(wips))
         buf_bn = float(np.sum(wips[:bn_idx + 1]))
         lead_time = pure_cycle_time + (tot_wip / max(0.5, bn_cap))
-        net_profit += (shipments * throughput_per_unit - fixed_opex - tot_wip * holding_cost_rate - (rope_cost_per_hour if use_dbr else 0.0)) * dt
+        holding_cost = tot_wip * holding_cost_rate
+        rope_cost = rope_cost_per_hour if use_dbr else 0.0
+        net_profit += (shipments * throughput_per_unit - fixed_opex - holding_cost - rope_cost) * dt
         prev_bn_flow = flows[bn_idx]
-        history.append({"Час": t, "WIP": tot_wip, "Буфер": buf_bn, "Выход": flows[bn_idx], "Прибыль": net_profit, "LeadTime": lead_time})
+        history.append({
+            "Час": t, "WIP": tot_wip, "Буфер": buf_bn, "Выход": flows[bn_idx],
+            "Отгрузки": shipments, "HoldingCost": holding_cost, "Прибыль": net_profit, "LeadTime": lead_time
+        })
     return pd.DataFrame(history), starv
 df_chaos, starv_chaos = run_simulation(False, hours)
 df_toc, starv_toc = run_simulation(True, hours)
@@ -164,20 +170,29 @@ with tab3:
     fig3.update_layout(title=f"Контрольная карта Шухарта-Уилера: {bn_name}", template="plotly_white", hovermode="x unified", height=360, margin=dict(l=15, r=15, t=45, b=15))
     st.plotly_chart(fig3, use_container_width=True)
 
+# --- ВЕРДИКТ DMN (С УЧЕТОМ СТОИМОСТИ ЗАМОРОЗКИ НЗП) ---
 st.subheader("🧠 Управленческий вердикт (DMN-матрица)")
-breakeven = (fixed_opex + rope_cost_per_hour) / throughput_per_unit
-avg_out = df_toc["Выход"].mean()
+avg_shipments = df_toc["Отгрузки"].mean()
+avg_holding_cost = df_toc["HoldingCost"].mean()
+total_hourly_burn = fixed_opex + rope_cost_per_hour + avg_holding_cost
+real_breakeven_units = total_hourly_burn / throughput_per_unit
 init_before_bn = sum(s["init_wip"] for s in stages_data[:bn_idx + 1])
 
 if init_before_bn > buffer_target:
-    st.warning(f"🧹 **Режим расчистки завалов (DMN-Правило №0):** На старте перед узким местом уже скопилось **{init_before_bn:.0f} ед.** НЗП при целевом буфере **{buffer_target:.0f} ед.** Канат TOC временно заблокирует прием новых заказов на 1-й этап, пока система не переварит излишек и не разморозит оборотный капитал.")
+    st.warning(f"🧹 **Режим расчистки завалов (DMN-Правило №0):** На старте перед узким местом скопилось **{init_before_bn:.0f} ед.** НЗП при целевом буфере **{buffer_target:.0f} ед.** Затраты на заморозку этого завала съедают в среднем **{avg_holding_cost:,.0f} ₽/час** дополнительно к OPEX. Канат TOC заблокировал запуск новых заказов на 1-й этап до рассасывания очереди.".replace(",", " "))
 
-st.info(f"⏱️ **Анализ времени потока (Cycle Time vs Lead Time):** Чистое время работы над заказом составляет всего **{pure_cycle_time:.2f} ч.**, но при хаотичном запуске без Каната клиент ждет заказ **{lt_chaos:.1f} ч.** (из-за очередей). Внедрение Каната TOC сокращает Lead Time до **{lt_toc:.1f} ч.** при том же оборудовании и людях.")
+st.info(f"⏱️ **Анализ времени потока (Cycle Time vs Lead Time):** Чистое время работы над заказом составляет **{pure_cycle_time:.2f} ч.**, но при хаотичном запуске без Каната клиент ждет заказ **{lt_chaos:.1f} ч.** Внедрение Каната TOC сокращает Lead Time до **{lt_toc:.1f} ч.** при том же оборудовании и людях.")
 
 if p_toc < 0:
-    st.error(f"🚨 **Убыточная модель:** Убыток за {hours} ч. составил **{p_toc:,.0f} ₽**. Выход Барабана ({avg_out:.1f} ед./ч) ниже точки безубыточности ({breakeven:.1f} ед./ч). Увеличьте мощность «{bn_name}» до **{breakeven*1.15:.1f} ед./ч** или снизьте OPEX до **{avg_out*throughput_per_unit*0.85:,.0f} ₽/ч**.".replace(",", " "))
+    max_safe_opex = max(0.0, (avg_shipments * throughput_per_unit - avg_holding_cost - rope_cost_per_hour) * 0.9)
+    rec_cap = max(bn_cap * 1.15, real_breakeven_units * 1.1)
+    st.error(
+        f"🚨 **Убыточная модель (DMN-Правило №1):** Убыток за {hours} ч. составил **{p_toc:,.0f} ₽**. "
+        f"Совокупные расходы (OPEX {fixed_opex:,.0f} ₽/ч + Канат {rope_cost_per_hour:,.0f} ₽/ч + заморозка НЗП {avg_holding_cost:,.0f} ₽/ч = **{total_hourly_burn:,.0f} ₽/ч**) требуют отгрузок не менее **{real_breakeven_units:.1f} ед./ч** (факт отгрузок: **{avg_shipments:.1f} ед./ч**). "
+        f"Решение: увеличьте мощность «{bn_name}» до **{rec_cap:.1f} ед./ч**, либо сократите OPEX до **{max_safe_opex:,.0f} ₽/ч**, либо ускорьте расчистку начального НЗП.".replace(",", " ")
+    )
 else:
-    st.success(f"✅ **Прибыльная модель:** Чистая прибыль составила **{p_toc:,.0f} ₽** за {hours} ч. (точка безубыточности {breakeven:.1f} ед./ч пройдена).".replace(",", " "))
+    st.success(f"✅ **Прибыльная модель (DMN-Правило №1):** Чистая прибыль составила **{p_toc:,.0f} ₽** за {hours} ч. (фактические отгрузки {avg_shipments:.1f} ед./ч превысили полную точку безубыточности {real_breakeven_units:.1f} ед./ч).".replace(",", " "))
 
 if bn_idx > 0 and starv_toc > (hours * 0.15):
-    st.warning(f"⚠️ **Дефицит буфера:** Барабан простаивал без задач **{starv_toc} ч. из {hours} ч.** Увеличьте защитный буфер до **{bn_cap * 3:.0f} ед.**")
+    st.warning(f"⚠️ **Дефицит буфера (DMN-Правило №2):** Барабан простаивал без задач **{starv_toc} ч. из {hours} ч.** Увеличьте защитный буфер до **{bn_cap * 3:.0f} ед.**")

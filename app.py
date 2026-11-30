@@ -372,8 +372,15 @@ def run_simulation(use_dbr: bool, total_hours: int, sub_steps: int):
         hr_bn_out, hr_shipments, hr_holding = 0.0, 0.0, 0.0
         for _ in range(sub_steps):
             cur_buf = float(np.sum(wips[:bn_idx + 1]))
-            rope_rate = (prev_bn_rate + max(0.0, buffer_target - cur_buf)) if use_dbr else float('inf')
-            arrivals_rate = min(demand, rope_rate) if use_dbr else demand
+            local_bn_wip = float(wips[bn_idx])
+            if use_dbr:
+                # Учет как общего буфера перед Барабаном, так и локального страхового задела прямо перед узким местом
+                global_deficit = max(0.0, buffer_target - cur_buf)
+                local_deficit = max(0.0, bn_cap - local_bn_wip) if bn_idx > 0 else 0.0
+                rope_rate = prev_bn_rate + max(global_deficit, local_deficit)
+                arrivals_rate = min(demand, rope_rate)
+            else:
+                arrivals_rate = demand
             flows_rate = np.zeros(n)
             for i in range(n):
                 flows_rate[i] = min(hourly_raw_caps[i], wips[i] / dt)
@@ -402,12 +409,17 @@ def run_simulation(use_dbr: bool, total_hours: int, sub_steps: int):
             "Ship": hr_shipments, "Hold": hr_holding, "Profit": net_profit, "LT": lead_time
         })
     return pd.DataFrame(history), total_holding_loss, lost_bn_units
+
 df_chaos, hold_loss_chaos, lost_u_chaos = run_simulation(False, hours, dyn_sub_steps)
 df_toc, hold_loss_toc, lost_u_toc = run_simulation(True, hours, dyn_sub_steps)
 
 p_chaos, p_toc = df_chaos["Profit"].iloc[-1], df_toc["Profit"].iloc[-1]
 diff_p = p_toc - p_chaos
-lt_chaos, lt_toc = df_chaos["LT"].iloc[-1], df_toc["LT"].iloc[-1]
+
+# Устойчивый средний Lead Time по второй половине горизонта (после выхода системы из стартового переходного режима)
+half_idx = max(0, len(df_toc) // 2)
+lt_chaos = float(df_chaos["LT"].iloc[half_idx:].mean())
+lt_toc = float(df_toc["LT"].iloc[half_idx:].mean())
 diff_lt = lt_toc - lt_chaos
 cur_sym = tx["cur"]
 
@@ -446,6 +458,7 @@ with tab2:
         fig_buf.add_hline(y=buffer_target, line_dash="dash", line_color="#EF4444", annotation_text=tx["g3_tgt"].format(buf=f"{buffer_target:.0f}"))
         fig_buf.update_layout(title=tx["g3_title"], template="plotly_white", hovermode="x unified", height=360, margin=dict(l=15, r=15, t=45, b=15), legend=dict(orientation="h", y=1.02))
         st.plotly_chart(fig_buf, use_container_width=True)
+
 
 with tab3:
     mean_bn = df_toc["Out"].mean()

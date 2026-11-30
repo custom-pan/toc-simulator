@@ -91,16 +91,19 @@ def run_simulation(use_dbr: bool, total_hours: int, dt: float = 1.0):
         rope_limit = (prev_bn_flow + max(0.0, buffer_target - cur_buf)) / dt if use_dbr else float('inf')
         arrivals = min(demand, rope_limit) if use_dbr else demand
         flows = np.zeros(n)
+        raw_caps = np.zeros(n)
         for i in range(n):
             cap, cv, dtype, rng = stages_data[i]["capacity"], stages_data[i]["cv"], stages_data[i]["dist_type"], rngs[i]
             if dtype == "Нормальный шум (SPC)":
                 raw = max(0.0, rng.normal(cap, cap * cv))
             else:
                 raw = (cap / (rng.pareto(1.5) + 2.0)) if rng.random() < (cv * 0.25) else max(0.0, rng.normal(cap, cap * cv * 0.5))
+            raw_caps[i] = raw
             flows[i] = min(raw, wips[i] / dt)
-        if (wips[bn_idx] / dt) < bn_cap * 0.9:
+        # Истинное голодание Барабана: когда его реальный выход оказался ниже его доступной мощности из-за нехватки WIP
+        if bn_idx > 0 and flows[bn_idx] < (raw_caps[bn_idx] - 0.1):
             starv += 1
-        wips[0] = max(0.0, wips[0] + (arrivals - flows[0]) * dt)
+        wips = max(0.0, wips + (arrivals - flows) * dt)
         for i in range(1, n):
             wips[i] = max(0.0, wips[i] + (flows[i - 1] - flows[i]) * dt)
         fg = max(0.0, fg + flows[-1] * dt)
@@ -170,7 +173,7 @@ with tab3:
     fig3.update_layout(title=f"Контрольная карта Шухарта-Уилера: {bn_name}", template="plotly_white", hovermode="x unified", height=360, margin=dict(l=15, r=15, t=45, b=15))
     st.plotly_chart(fig3, use_container_width=True)
 
-# --- ВЕРДИКТ DMN (С УЧЕТОМ СТОИМОСТИ ЗАМОРОЗКИ НЗП) ---
+# --- ВЕРДИКТ DMN ---
 st.subheader("🧠 Управленческий вердикт (DMN-матрица)")
 avg_shipments = df_toc["Отгрузки"].mean()
 avg_holding_cost = df_toc["HoldingCost"].mean()
@@ -195,4 +198,5 @@ else:
     st.success(f"✅ **Прибыльная модель (DMN-Правило №1):** Чистая прибыль составила **{p_toc:,.0f} ₽** за {hours} ч. (фактические отгрузки {avg_shipments:.1f} ед./ч превысили полную точку безубыточности {real_breakeven_units:.1f} ед./ч).".replace(",", " "))
 
 if bn_idx > 0 and starv_toc > (hours * 0.15):
-    st.warning(f"⚠️ **Дефицит буфера (DMN-Правило №2):** Барабан простаивал без задач **{starv_toc} ч. из {hours} ч.** Увеличьте защитный буфер до **{bn_cap * 3:.0f} ед.**")
+    rec_buffer = max(bn_cap * 3.0, buffer_target * 1.35)
+    st.warning(f"⚠️ **Дефицит буфера (DMN-Правило №2):** Барабан простаивал из-за нехватки задач **{starv_toc} ч. из {hours} ч.** Из-за высокой вариабельности на 1–2 этапах текущего буфера ({buffer_target:.0f} ед.) недостаточно — увеличьте его до **{rec_buffer:.0f} ед.** или снизьте разброс (CV%) на ранних этапах.")

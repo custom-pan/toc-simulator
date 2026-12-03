@@ -213,6 +213,8 @@ st.markdown("""
         padding: 14px 18px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
     }
     section[data-testid="stSidebar"] { background-color: #FFFFFF; border-right: 1px solid #E2E8F0; }
+    header[data-testid="stHeader"] { display: none; }
+
 </style>
 """, unsafe_allow_html=True)
 
